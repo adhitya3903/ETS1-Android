@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.riska.ets1'
+    namespace 'com.ets1.mobile.port'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.riska.ets1'
+        applicationId 'com.ets1.mobile.port'
         minSdk 23
         targetSdk 28
         versionCode 1
