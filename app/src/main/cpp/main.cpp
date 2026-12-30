@@ -1,5 +1,6 @@
 #include <android_native_app_glue.h>
 #include <android/log.h>
+#include <android/input.h>
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <string>
@@ -13,7 +14,21 @@
 static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLSurface surface = EGL_NO_SURFACE;
 static EGLContext context = EGL_NO_CONTEXT;
-static ets1::GraphicsSettings graphicsSettings;\nstatic std::string graphicsConfigPath;\n\nstatic int32_t handleInput(android_app* app, AInputEvent* event) {\n    if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;\n    const int action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;\n    if (action != AMOTION_EVENT_ACTION_UP) return 1;\n    const float x = AMotionEvent_getX(event, 0);\n    const float y = AMotionEvent_getY(event, 0);\n    ets1::handleTouch(x, y, 1, graphicsSettings);\n    if (!graphicsConfigPath.empty()) ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings);\n    return 1;\n}
+static ets1::GraphicsSettings graphicsSettings;
+static std::string graphicsConfigPath;
+
+static int32_t handleInput(android_app*, AInputEvent* event) {
+    if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
+    const int action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+    if (action != AMOTION_EVENT_ACTION_UP) return 1;
+    ets1::handleTouch(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0),
+                      1, graphicsSettings);
+    if (!graphicsConfigPath.empty() &&
+        !ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings)) {
+        LOGE("Failed to save graphics settings");
+    }
+    return 1;
+}
 
 static bool initEgl(ANativeWindow* window) {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -51,28 +66,23 @@ static void destroyEgl() {
 
 static void handleCmd(android_app* app, int32_t cmd) {
     if (cmd == APP_CMD_INIT_WINDOW && app->window) {
-        if (initEgl(app->window)) {
-            ets1::initRenderer();
-            ets1::resizeRenderer(ANativeWindow_getWidth(app->window), ANativeWindow_getHeight(app->window));
-
-            const ets1::DeviceCapabilities device = ets1::detectDeviceCapabilities();
-            const std::string configPath = std::string(app->activity->internalDataPath) + "/graphics.cfg";
-            graphicsSettings = ets1::loadGraphicsSettings(configPath, device);
-            if (!ets1::saveGraphicsSettings(configPath, graphicsSettings)) {
-                LOGE("Could not save graphics settings to %s", configPath.c_str());
-            }
-            const char* glRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-            const char* glVersion = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-            LOGI("Graphics profile: %s, scale=%d%%, RAM proxy=%dMB, physical RAM=%dMB",
-                 ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
-                 device.memoryClassMb, device.totalRamMb);
-            LOGI("GPU: %s | OpenGL: %s | max texture: %d",
-                 glRenderer ? glRenderer : "unknown", glVersion ? glVersion : "unknown",
-                 device.maxTextureSize);
-            LOGI("Native renderer initialized (bootstrap stage; game scene not implemented yet)");
-        } else {
+        if (!initEgl(app->window)) {
             LOGE("EGL initialization failed");
+            return;
         }
+        ets1::initRenderer();
+        ets1::resizeRenderer(ANativeWindow_getWidth(app->window),
+                             ANativeWindow_getHeight(app->window));
+        const ets1::DeviceCapabilities device = ets1::detectDeviceCapabilities();
+        graphicsConfigPath = std::string(app->activity->internalDataPath) + "/graphics.cfg";
+        graphicsSettings = ets1::loadGraphicsSettings(graphicsConfigPath, device);
+        if (!ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings))
+            LOGE("Could not save graphics settings to %s", graphicsConfigPath.c_str());
+        const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+        const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+        LOGI("Preset=%s scale=%d%% RAM=%dMB GPU=%s GL=%s",
+             ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
+             device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
     } else if (cmd == APP_CMD_TERM_WINDOW) {
         ets1::shutdownRenderer();
         destroyEgl();
@@ -81,21 +91,25 @@ static void handleCmd(android_app* app, int32_t cmd) {
 
 void android_main(android_app* app) {
     app_dummy();
-    app->onAppCmd = handleCmd;\n    app->onInputEvent = handleInput;
+    app->onAppCmd = handleCmd;
+    app->onInputEvent = handleInput;
     while (true) {
         int events = 0;
         android_poll_source* source = nullptr;
-        while (ALooper_pollOnce(display == EGL_NO_DISPLAY ? -1 : 0, nullptr, &events,
-                                reinterpret_cast<void**>(&source)) >= 0) {
-            if (source) source->process(app, source);
-            if (app->destroyRequested) {
-                destroyEgl();
-                return;
-            }
+        const int ident = ALooper_pollOnce(display == EGL_NO_DISPLAY ? -1 : 0,
+                                           nullptr, &events,
+                                           reinterpret_cast<void**>(&source));
+        if (ident >= 0 && source) source->process(app, source);
+        if (app->destroyRequested) {
+            destroyEgl();
+            return;
         }
         if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
             ets1::drawFrame(graphicsSettings);
-            eglSwapBuffers(display, surface);
+            if (eglSwapBuffers(display, surface) != EGL_TRUE) {
+                LOGE("eglSwapBuffers failed");
+                destroyEgl();
+            }
         }
     }
 }
