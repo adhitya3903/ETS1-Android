@@ -149,6 +149,16 @@ void android_main(android_app* app) {
             return;
         }
         if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
+            static int appliedVsync = -1;
+            const int requestedVsync = graphicsSettings.vsync ? 1 : 0;
+            if (requestedVsync != appliedVsync) {
+                if (eglSwapInterval(display, requestedVsync) == EGL_TRUE) {
+                    appliedVsync = requestedVsync;
+                    LOGI("VSync %s", requestedVsync ? "enabled" : "disabled");
+                } else {
+                    LOGE("Could not apply VSync setting (requested=%d)", requestedVsync);
+                }
+            }
             ets1::drawFrame(graphicsSettings);
             if (eglSwapBuffers(display, surface) != EGL_TRUE) {
                 LOGE("eglSwapBuffers failed");
