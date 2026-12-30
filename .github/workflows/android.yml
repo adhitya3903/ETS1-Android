@@ -35,7 +35,7 @@ jobs:
 
       - name: Run native DDS decoder regression tests
         run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \\
+          g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp tests/dds_decode_test.cpp app/src/main/cpp/dds_texture.cpp app/src/main/cpp/dds_decode.cpp -o /tmp/dds_decode_test
             tests/dds_decode_test.cpp app/src/main/cpp/dds_texture.cpp \\
             app/src/main/cpp/dds_decode.cpp -o /tmp/dds_decode_test
           /tmp/dds_decode_test
