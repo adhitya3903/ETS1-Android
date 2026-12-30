@@ -23,7 +23,10 @@ struct DeviceCapabilities {
     bool hasEs3 = false;
 };
 
+DeviceCapabilities detectDeviceCapabilities();
 GraphicsSettings detectGraphicsPreset(const DeviceCapabilities& device);
+GraphicsSettings loadGraphicsSettings(const std::string& path, const DeviceCapabilities& device);
+bool saveGraphicsSettings(const std::string& path, const GraphicsSettings& settings);
 const char* presetName(Preset preset);
 
 } // namespace ets1
