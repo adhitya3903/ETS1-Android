@@ -9,7 +9,8 @@ Experimental native Android reimplementation foundation targeting the **Euro Tru
 - OpenGL ES 2.0 baseline renderer (broad device compatibility)
 - CMake build
 - GitHub Actions debug APK build
-- Graphics configuration foundation (Auto / presets / Custom)
+- Graphics preset selection and startup hardware capability detection
+- Graphics settings persisted in the app-private `graphics.cfg` file
 
 > This repository does not contain proprietary ETS1 game binaries or assets. Supply only game data you are legally entitled to use. This project does not execute the original PC game binary; engine/runtime compatibility must be implemented and validated.
 
@@ -26,4 +27,6 @@ Push to `main` to run **Android CI**. Download the `ets1-debug-apk` artifact fro
 
 ## Graphics settings
 
-First launch selects a conservative automatic profile using device capabilities. Users can later choose Very Low, Low, Medium, High, Ultra, or Custom in the in-game Settings menu. Custom settings are persisted locally.
+At first startup, the native app reads OpenGL capabilities and estimates a conservative memory budget from physical RAM, then selects a Low, Medium, or High profile. The selected values are saved in the app-private `graphics.cfg` file and loaded on subsequent starts.
+
+The settings model includes Auto Detect, Very Low, Low, Medium, High, Ultra, and Custom, with render scale, texture quality, shadow quality, anti-aliasing, and VSync fields. An in-game settings screen and live application of these values to the renderer are still future work; the current milestone initializes and persists the profile only.
