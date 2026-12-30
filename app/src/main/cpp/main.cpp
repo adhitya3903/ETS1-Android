@@ -7,6 +7,7 @@
 #include "renderer.h"
 #include "graphics_settings.h"
 #include "scs_archive.h"
+#include "scs_asset_catalog.h"
 
 #define LOG_TAG "ETS1Android"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -18,6 +19,7 @@ static EGLContext context = EGL_NO_CONTEXT;
 static ets1::GraphicsSettings graphicsSettings;
 static std::string graphicsConfigPath;
 static ets1::ScsArchive gameArchive;
+static ets1::AssetCatalog assetCatalog;
 
 static int32_t handleInput(android_app*, AInputEvent* event) {
     if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
@@ -83,7 +85,11 @@ static void handleCmd(android_app* app, int32_t cmd) {
         const std::string archivePath = std::string(app->activity->externalDataPath) + "/ets1/base.scs";
         std::string archiveError;
         if (gameArchive.open(archivePath, &archiveError)) {
+            assetCatalog = ets1::buildAssetCatalog(gameArchive);
             LOGI("Mounted ETS1 archive: %s (%zu entries)", archivePath.c_str(), gameArchive.entryCount());
+            LOGI("Asset catalog: models=%zu textures=%zu textureRefs=%zu materials=%zu definitions=%zu audio=%zu other=%zu",
+                 assetCatalog.models, assetCatalog.textures, assetCatalog.textureRefs,
+                 assetCatalog.materials, assetCatalog.definitions, assetCatalog.audio, assetCatalog.other);
             const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
             (void)gpu;
         } else {
