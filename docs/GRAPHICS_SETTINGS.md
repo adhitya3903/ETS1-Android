@@ -31,3 +31,10 @@ This module is the first native layer for the Android graphics options.
 The native renderer now draws a first-pass Display options screen inspired by the supplied ETS1 PC screenshot: a pale framed options panel, muted grey content area, gold title accent, dark dropdown-style controls, sliders, and bottom navigation tabs. Touch input can switch tabs and change the prototype graphics values; changes are persisted to the app-private graphics.cfg file.
 
 This is a visual and interaction prototype, not a pixel-perfect recreation. The current native renderer uses a tiny built-in bitmap font and placeholder controls. Resolution selection, fullscreen, true anisotropic filtering, keyboard/controller/audio/gameplay pages, and actual renderer effects still need implementation. The Apply and Defaults controls are currently prototype actions; Defaults selects the Auto profile, while Apply currently persists changes immediately through the activity input handler.
+
+
+## ETS1 1.3 archive inspection
+
+The user-provided RAR was inspected locally without uploading its contents to the repository. It contains a Windows ETS1 installation with a 414,788,039-byte `base.scs`. That file is a ZIP-compatible archive containing 9,445 entries (about 413 MB uncompressed). In this sample all entries use ZIP's stored/no-compression method. The archive includes SII definitions, PMG/PMD model data, DDS textures, TOBJ texture references, material/effect files, and OGG audio. The outer RAR also contains the original Windows EXE/DLL files; these are not Android-compatible and are not used by this native port.
+
+A first-pass C++ `ScsArchive` reader has been added. It indexes the ZIP central directory and reads individual stored entries on demand, with bounds checks and explicit rejection of ZIP64, multi-disk, and compressed entries. This is a data-access foundation only; model/texture/material decoding and rendering remain separate tasks.
