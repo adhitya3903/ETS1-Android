@@ -50,7 +50,8 @@ int main() {
     // DXT3: opaque alpha nibbles and red color block.
     auto dxt3 = header(4, 4, 0x4, 0x33545844u, 0, 0, 0, 0, 0);
     dxt3.resize(144, 0xff); dxt3[136] = 0x00; dxt3[137] = 0xf8;
-    dxt3[138] = 0xe0; dxt3[139] = 0x07;\n    dxt3[140] = 0; dxt3[141] = 0; dxt3[142] = 0; dxt3[143] = 0;
+    dxt3[138] = 0xe0; dxt3[139] = 0x07;
+    dxt3[140] = 0; dxt3[141] = 0; dxt3[142] = 0; dxt3[143] = 0;
     ok &= check(decode(dxt3, ets1::DdsFormat::Dxt3, rgba), "DXT3 decodes");
     ok &= check(rgba.size() == 64 && rgba[0] == 255 && rgba[3] == 255,
                 "DXT3 opaque red pixel");
