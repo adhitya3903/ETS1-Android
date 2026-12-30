@@ -44,6 +44,6 @@ A first-pass C++ `ScsArchive` reader has been added. It indexes the ZIP central 
 
 The app checks this app-specific external-storage location at startup:
 
-`Android/data/com.riska.ets1/files/ets1/base.scs`
+`Android/data/com.ets1.mobile.port/files/ets1/base.scs`
 
 Create the `ets1` folder and copy the user's own `base.scs` there. The APK does not bundle the large game archive. On Android 11 and newer, Android/data is protected from many file managers; users may need to copy the file from a PC over USB or use an Android file manager that has authorized access. The current implementation mounts the archive at startup and logs the entry count; it does not yet render the game's assets. If the archive is absent, the app continues to the prototype screen and logs the expected path.
