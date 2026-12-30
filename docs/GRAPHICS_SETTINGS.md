@@ -40,10 +40,28 @@ The user-provided RAR was inspected locally without uploading its contents to th
 A first-pass C++ `ScsArchive` reader has been added. It indexes the ZIP central directory and reads individual stored entries on demand, with bounds checks and explicit rejection of ZIP64, multi-disk, and compressed entries. This is a data-access foundation only; model/texture/material decoding and rendering remain separate tasks.
 
 
-## Android game-data placement (first integration)
+## Android game-data placement
 
-The app checks this app-specific external-storage location at startup:
+The app creates this user-visible layout below its app-specific files directory:
 
-`Android/data/com.ets1.mobile.port/files/ets1/base.scs`
+`Android/data/com.ets1.mobile.port/files/Documents/`
+- `save/`, `mod/`, `music/`, and `screenshot/`
+- `config.cfg`
 
-Create the `ets1` folder and copy the user's own `base.scs` there. The APK does not bundle the large game archive. On Android 11 and newer, Android/data is protected from many file managers; users may need to copy the file from a PC over USB or use an Android file manager that has authorized access. The current implementation mounts the archive at startup and logs the entry count; it does not yet render the game's assets. If the archive is absent, the app continues to the prototype screen and logs the expected path.
+The game archive belongs in:
+
+`Android/data/com.ets1.mobile.port/files/Metadata/base.scs`
+
+Runtime diagnostics are written to:
+
+`Android/data/com.ets1.mobile.port/files/Others/eurotrucks.log`
+
+The APK does not bundle the proprietary archive. Copy the user's own `base.scs` into Metadata. On Android 11 and newer, Android/data is protected from many file managers; copying over USB or an authorized file manager may be needed.
+
+## DDS decoding and archive loading
+
+- Legacy DDS headers are parsed with bounds and dimension checks.
+- The CPU decoder supports DXT1, DXT3, DXT5, and the currently recognized 24/32-bit legacy channel masks, outputting the top mip as RGBA8.
+- `loadDdsRgba8` now reads a named DDS entry from the mounted SCS archive and passes it through the parser and decoder.
+- The decoder and loader are compiled by native CI regression tests as well as the Android target.
+- This is not yet a complete ETS1 material/TOBJ pipeline and does not yet upload textures to OpenGL or render game geometry. Unsupported DDS variants and compressed SCS entries still fail clearly rather than being silently misread.
