@@ -86,7 +86,7 @@ void drawFrame(const GraphicsSettings& s) {
     for(int i=0;i<5;i++){rect(tabX[i],480, i==2?145: i==4?155:135,34,selectedTab==i?.27f:.34f,selectedTab==i?.27f:.34f,selectedTab==i?.28f:.35f);label(tabs[i],tabX[i]+10,492,1.15f);}
     if(selectedTab==0){
       label("RESOLUTION",85,110,1.45f); dropdown(315,102,190,"AUTO");
-      label("FULLSCREEN",85,150,1.45f); rect(315,145,20,20,.18f,.18f,.18f); if(s.vsync)rect(319,149,12,12,.82f,.82f,.82f);
+      label("VSYNC",85,150,1.45f); rect(315,145,20,20,.18f,.18f,.18f); if(s.vsync)rect(319,149,12,12,.82f,.82f,.82f);
       label("ANTIALIASING MODE",85,190,1.35f); dropdown(315,182,190,s.antiAliasing?"2X":"OFF");
       label("BRIGHTNESS",85,230,1.45f); slider(315,240,360,brightness);
       label("REFLECTION DETAIL",85,270,1.35f); dropdown(315,262,190,s.shadowQuality>=2?"HIGH":s.shadowQuality?"MEDIUM":"LOW");
@@ -109,6 +109,7 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;return;}
     if(selectedTab!=0)return;
     if(ux>=315&&ux<=505&&uy>=102&&uy<=128){s.renderScalePercent=s.renderScalePercent>=100?75:100;s.preset=Preset::Custom;}
+    else if(ux>=315&&ux<=355&&uy>=140&&uy<=170){s.vsync=!s.vsync;s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=505&&uy>=182&&uy<=208){s.antiAliasing=s.antiAliasing?0:1;s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=675&&uy>=225&&uy<=255){brightness=std::max(0.f,std::min(1.f,(ux-315)/360.f));s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=505&&uy>=262&&uy<=288){s.shadowQuality=(s.shadowQuality+1)%4;s.preset=Preset::Custom;}
