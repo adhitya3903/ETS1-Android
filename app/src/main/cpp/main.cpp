@@ -6,6 +6,7 @@
 #include <string>
 #include "renderer.h"
 #include "graphics_settings.h"
+#include "scs_archive.h"
 
 #define LOG_TAG "ETS1Android"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -16,6 +17,7 @@ static EGLSurface surface = EGL_NO_SURFACE;
 static EGLContext context = EGL_NO_CONTEXT;
 static ets1::GraphicsSettings graphicsSettings;
 static std::string graphicsConfigPath;
+static ets1::ScsArchive gameArchive;
 
 static int32_t handleInput(android_app*, AInputEvent* event) {
     if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
@@ -78,6 +80,15 @@ static void handleCmd(android_app* app, int32_t cmd) {
         graphicsSettings = ets1::loadGraphicsSettings(graphicsConfigPath, device);
         if (!ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings))
             LOGE("Could not save graphics settings to %s", graphicsConfigPath.c_str());
+        const std::string archivePath = std::string(app->activity->externalDataPath) + "/ets1/base.scs";
+        std::string archiveError;
+        if (gameArchive.open(archivePath, &archiveError)) {
+            LOGI("Mounted ETS1 archive: %s (%zu entries)", archivePath.c_str(), gameArchive.entryCount());
+            const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+            (void)gpu;
+        } else {
+            LOGI("ETS1 data not mounted yet: %s (%s)", archivePath.c_str(), archiveError.c_str());
+        }
         const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
         const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
         LOGI("Preset=%s scale=%d%% RAM=%dMB GPU=%s GL=%s",
@@ -101,6 +112,7 @@ void android_main(android_app* app) {
                                            reinterpret_cast<void**>(&source));
         if (ident >= 0 && source) source->process(app, source);
         if (app->destroyRequested) {
+            gameArchive.close();
             destroyEgl();
             return;
         }
