@@ -61,11 +61,15 @@ static void handleCmd(android_app* app, int32_t cmd) {
             if (!ets1::saveGraphicsSettings(configPath, graphicsSettings)) {
                 LOGE("Could not save graphics settings to %s", configPath.c_str());
             }
-            LOGI("Graphics profile: %s, scale=%d%%, RAM proxy=%dMB, max texture=%d, ES3=%s",
-                 ets1::presetName(graphicsSettings.preset),
-                 graphicsSettings.renderScalePercent, device.memoryClassMb,
-                 device.maxTextureSize, device.hasEs3 ? "yes" : "no");
-            LOGI("Native renderer initialized");
+            const char* glRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+            const char* glVersion = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+            LOGI("Graphics profile: %s, scale=%d%%, RAM proxy=%dMB, physical RAM=%dMB",
+                 ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
+                 device.memoryClassMb, device.totalRamMb);
+            LOGI("GPU: %s | OpenGL: %s | max texture: %d",
+                 glRenderer ? glRenderer : "unknown", glVersion ? glVersion : "unknown",
+                 device.maxTextureSize);
+            LOGI("Native renderer initialized (bootstrap stage; game scene not implemented yet)");
         } else {
             LOGE("EGL initialization failed");
         }
