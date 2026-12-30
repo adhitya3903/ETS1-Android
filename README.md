@@ -16,7 +16,13 @@ Experimental native Android reimplementation foundation targeting the **Euro Tru
 
 ## Build
 
-Push to `main` to run **Android CI**. Download the `ets1-debug-apk` artifact from the Actions run.
+Push to `main` to run **Android CI**. Download the `ets1-mobile-port-debug` artifact from the Actions run.
+
+## Android package and game data
+
+- Android application ID: `com.ets1.mobile.port`
+- Game data folder: `Android/data/com.ets1.mobile.port/files/ets1/`
+- Place the user-owned `base.scs` at `Android/data/com.ets1.mobile.port/files/ets1/base.scs`.
 
 ## Device targets
 
