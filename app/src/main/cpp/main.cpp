@@ -115,6 +115,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
                  assetCatalog.materials, assetCatalog.definitions, assetCatalog.audio, assetCatalog.other);
             // Diagnostic milestone: decode and upload one real DDS from base.scs.
             // The texture is not yet connected to a visible 3D scene.
+            size_t ddsCandidatesChecked = 0;
             for (const auto& entry : gameArchive.entries()) {
                 const size_t dot = entry.name.find_last_of('.');
                 if (dot == std::string::npos) continue;
@@ -122,6 +123,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
                 std::transform(extension.begin(), extension.end(), extension.begin(),
                                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
                 if (extension != ".dds") continue;
+                if (++ddsCandidatesChecked > 32) break;
                 ets1::DecodedTexture decoded;
                 std::string textureError;
                 if (ets1::loadDdsRgba8(gameArchive, entry.name, decoded, &textureError)) {
@@ -137,6 +139,9 @@ static void handleCmd(android_app* app, int32_t cmd) {
                     break;
                 }
                 LOGI("Skipping unsupported DDS %s: %s", entry.name.c_str(), textureError.c_str());
+            }
+            if (diagnosticTexture == 0) {
+                LOGI("No compatible DDS found in first %zu candidates", ddsCandidatesChecked);
             }
             const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
             (void)gpu;
