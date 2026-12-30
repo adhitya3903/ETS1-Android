@@ -2,14 +2,17 @@
 
 #include <GLES2/gl2.h>
 #include <algorithm>
-#include <cstdlib>
+#include <cstdio>
 #include <fstream>
-#include <sstream>
 #include <string>
 #include <sys/sysinfo.h>
 
 namespace ets1 {
 namespace {
+
+int clampInt(int value, int low, int high) {
+    return std::max(low, std::min(value, high));
+}
 
 Preset parsePreset(const std::string& value) {
     if (value == "very_low") return Preset::VeryLow;
@@ -33,59 +36,71 @@ const char* presetId(Preset preset) {
     }
 }
 
-int clampInt(int value, int low, int high) {
-    return std::max(low, std::min(value, high));
+void clampSettings(GraphicsSettings& s) {
+    s.renderScalePercent = clampInt(s.renderScalePercent, 50, 150);
+    s.textureQuality = clampInt(s.textureQuality, 0, 3);
+    s.shadowQuality = clampInt(s.shadowQuality, 0, 3);
+    s.antiAliasing = clampInt(s.antiAliasing, 0, 4);
 }
 
 } // namespace
 
 DeviceCapabilities detectDeviceCapabilities() {
-    DeviceCapabilities device;
+    DeviceCapabilities d;
     GLint maxTexture = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
-    device.maxTextureSize = static_cast<int>(maxTexture);
+    d.maxTextureSize = static_cast<int>(maxTexture);
 
     const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     if (version) {
-        const std::string glVersion(version);
-        device.hasEs3 = glVersion.find("OpenGL ES 3") != std::string::npos;
-        if (device.hasEs3) device.glMajor = 3;
+        const std::string v(version);
+        d.hasEs3 = v.find("OpenGL ES 3") != std::string::npos;
+        d.glMajor = d.hasEs3 ? 3 : 2;
+        const auto dot = v.find('.', v.find("OpenGL ES ") + 10);
+        if (dot != std::string::npos && dot + 1 < v.size() && v[dot + 1] >= '0' && v[dot + 1] <= '9')
+            d.glMinor = v[dot + 1] - '0';
     }
 
-    // Use a conservative fraction of physical RAM as a proxy for the app memory
-    // budget. Android's exact per-app memory class requires a Java ActivityManager.
     struct sysinfo info {};
     if (sysinfo(&info) == 0) {
-        const unsigned long long totalBytes =
+        const unsigned long long bytes =
             static_cast<unsigned long long>(info.totalram) * info.mem_unit;
-        const unsigned long long totalMb = totalBytes / (1024ULL * 1024ULL);
-        device.memoryClassMb = static_cast<int>(std::min<unsigned long long>(totalMb / 4ULL, 2048ULL));
+        d.totalRamMb = static_cast<int>(std::min<unsigned long long>(
+            bytes / (1024ULL * 1024ULL), 1024ULL * 1024ULL));
+        d.memoryClassMb = std::min(d.totalRamMb / 4, 2048);
     }
-    return device;
+    return d;
+}
+
+GraphicsSettings makePreset(Preset preset, const DeviceCapabilities& d) {
+    GraphicsSettings s;
+    s.preset = preset;
+    switch (preset) {
+        case Preset::VeryLow:
+            s.renderScalePercent = 55; s.textureQuality = 0; s.shadowQuality = 0; s.antiAliasing = 0; break;
+        case Preset::Low:
+            s.renderScalePercent = 70; s.textureQuality = 0; s.shadowQuality = 0; s.antiAliasing = 0; break;
+        case Preset::Medium:
+            s.renderScalePercent = 85; s.textureQuality = 1; s.shadowQuality = 1; s.antiAliasing = 0; break;
+        case Preset::High:
+            s.renderScalePercent = 100; s.textureQuality = 2; s.shadowQuality = 2; s.antiAliasing = 1; break;
+        case Preset::Ultra:
+            s.renderScalePercent = 100; s.textureQuality = 3; s.shadowQuality = 3; s.antiAliasing = 2; break;
+        case Preset::Custom:
+            s.preset = Preset::Custom; break;
+        case Preset::Auto:
+        default:
+            if (d.memoryClassMb >= 768 && d.hasEs3 && d.maxTextureSize >= 4096)
+                return makePreset(Preset::High, d);
+            if (d.memoryClassMb >= 384 && d.maxTextureSize >= 2048)
+                return makePreset(Preset::Medium, d);
+            return makePreset(Preset::Low, d);
+    }
+    return s;
 }
 
 GraphicsSettings detectGraphicsPreset(const DeviceCapabilities& d) {
-    GraphicsSettings s;
-    if (d.memoryClassMb >= 768 && d.hasEs3 && d.maxTextureSize >= 4096) {
-        s.preset = Preset::High;
-        s.renderScalePercent = 100;
-        s.textureQuality = 2;
-        s.shadowQuality = 2;
-        s.antiAliasing = 2;
-    } else if (d.memoryClassMb >= 384 && d.maxTextureSize >= 2048) {
-        s.preset = Preset::Medium;
-        s.renderScalePercent = 85;
-        s.textureQuality = 1;
-        s.shadowQuality = 1;
-        s.antiAliasing = 0;
-    } else {
-        s.preset = Preset::Low;
-        s.renderScalePercent = 70;
-        s.textureQuality = 0;
-        s.shadowQuality = 0;
-        s.antiAliasing = 0;
-    }
-    return s;
+    return makePreset(Preset::Auto, d);
 }
 
 GraphicsSettings loadGraphicsSettings(const std::string& path, const DeviceCapabilities& device) {
@@ -102,41 +117,44 @@ GraphicsSettings loadGraphicsSettings(const std::string& path, const DeviceCapab
         const std::string value = line.substr(separator + 1);
         try {
             if (key == "preset") {
-                settings.preset = parsePreset(value);
+                const Preset requested = parsePreset(value);
+                settings = requested == Preset::Auto ? detectGraphicsPreset(device)
+                                                     : makePreset(requested, device);
                 hasPreset = true;
-            } else if (key == "render_scale") {
-                settings.renderScalePercent = clampInt(std::stoi(value), 50, 150);
-            } else if (key == "texture_quality") {
-                settings.textureQuality = clampInt(std::stoi(value), 0, 3);
-            } else if (key == "shadow_quality") {
-                settings.shadowQuality = clampInt(std::stoi(value), 0, 3);
-            } else if (key == "anti_aliasing") {
-                settings.antiAliasing = clampInt(std::stoi(value), 0, 4);
-            } else if (key == "vsync") {
-                settings.vsync = value == "1";
-            }
+            } else if (key == "render_scale") settings.renderScalePercent = clampInt(std::stoi(value), 50, 150);
+            else if (key == "texture_quality") settings.textureQuality = clampInt(std::stoi(value), 0, 3);
+            else if (key == "shadow_quality") settings.shadowQuality = clampInt(std::stoi(value), 0, 3);
+            else if (key == "anti_aliasing") settings.antiAliasing = clampInt(std::stoi(value), 0, 4);
+            else if (key == "vsync") settings.vsync = value == "1";
         } catch (...) {
-            // Ignore malformed values and keep the safe default.
+            // Ignore malformed individual values and retain the safe default.
         }
     }
-
-    // An old or malformed "auto" setting should be re-detected on launch.
-    if (!hasPreset || settings.preset == Preset::Auto) {
-        settings = detectGraphicsPreset(device);
-    }
+    if (!hasPreset) settings = detectGraphicsPreset(device);
+    clampSettings(settings);
     return settings;
 }
 
 bool saveGraphicsSettings(const std::string& path, const GraphicsSettings& settings) {
-    std::ofstream output(path, std::ios::trunc);
-    if (!output) return false;
-    output << "preset=" << presetId(settings.preset) << '\n'
-           << "render_scale=" << clampInt(settings.renderScalePercent, 50, 150) << '\n'
-           << "texture_quality=" << clampInt(settings.textureQuality, 0, 3) << '\n'
-           << "shadow_quality=" << clampInt(settings.shadowQuality, 0, 3) << '\n'
-           << "anti_aliasing=" << clampInt(settings.antiAliasing, 0, 4) << '\n'
-           << "vsync=" << (settings.vsync ? 1 : 0) << '\n';
-    return output.good();
+    GraphicsSettings safe = settings;
+    clampSettings(safe);
+    const std::string temporary = path + ".tmp";
+    {
+        std::ofstream output(temporary, std::ios::trunc);
+        if (!output) return false;
+        output << "preset=" << presetId(safe.preset) << '\n'
+               << "render_scale=" << safe.renderScalePercent << '\n'
+               << "texture_quality=" << safe.textureQuality << '\n'
+               << "shadow_quality=" << safe.shadowQuality << '\n'
+               << "anti_aliasing=" << safe.antiAliasing << '\n'
+               << "vsync=" << (safe.vsync ? 1 : 0) << '\n';
+        if (!output.good()) return false;
+    }
+    if (std::rename(temporary.c_str(), path.c_str()) != 0) {
+        std::remove(temporary.c_str());
+        return false;
+    }
+    return true;
 }
 
 const char* presetName(Preset p) {
