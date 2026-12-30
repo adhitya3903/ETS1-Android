@@ -16,6 +16,7 @@ add_library(ets1 SHARED
     scs_asset_catalog.cpp
     dds_texture.cpp
     dds_decode.cpp
+    dds_asset_loader.cpp
     storage_paths.cpp
 )
 target_include_directories(ets1 PRIVATE
