@@ -4,6 +4,7 @@
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <string>
+#include <cstdio>
 #include "renderer.h"
 #include "graphics_settings.h"
 #include "scs_archive.h"
