@@ -2,6 +2,7 @@
 #include <GLES2/gl2.h>
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 
 namespace ets1 {
 namespace {
@@ -11,6 +12,7 @@ int selectedTab=0;
 bool dropdownOpen=false;
 int dropdownRow=-1;
 float brightness=0.72f;
+const auto launchTime = std::chrono::steady_clock::now();
 
 void rect(float x,float y,float w,float h,float r,float g,float b,float a=1.f) {
     int left=(int)(x*sx), top=(int)(y*sy);
@@ -58,6 +60,21 @@ void slider(float x,float y,float w,float value) {
 bool initRenderer(){ glDisable(GL_DEPTH_TEST); glClearColor(.12f,.15f,.17f,1); return glGetError()==GL_NO_ERROR; }
 void resizeRenderer(int width,int height){screenW=width;screenH=height;glViewport(0,0,width,height);sx=width/1024.f;sy=height/600.f;}
 void drawFrame(const GraphicsSettings& s) {
+    const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - launchTime).count();
+    if (elapsed < 2.8f) {
+        glClearColor(.025f,.045f,.065f,1); glClear(GL_COLOR_BUFFER_BIT);
+        rect(0,0,1024,7,.68f,.52f,.28f);
+        rect(160,145,704,310,.07f,.10f,.14f);
+        rect(160,145,704,3,.68f,.52f,.28f);
+        label("AN UNOFFICIAL ANDROID PROJECT",330,205,1.35f,.72f,.68f,.55f);
+        label("EURO TRUCK SIMULATOR 1",300,255,2.0f,.94f,.94f,.91f);
+        rect(375,300,274,2,.68f,.52f,.28f);
+        label("MOBILE PORT",420,325,2.0f,.85f,.70f,.42f);
+        label("A PORTING PROJECT BY",380,380,1.25f,.68f,.73f,.77f);
+        label("HACHIROKU OFFICIAL",365,410,1.8f,.96f,.96f,.94f);
+        label("BUILT FOR THE ROAD. REIMAGINED FOR ANDROID.",270,500,1.0f,.62f,.68f,.73f);
+        return;
+    }
     glClearColor(.84f,.84f,.82f,1); glClear(GL_COLOR_BUFFER_BIT);
     // PC-inspired translucent options window, with safe margins for portrait and landscape.
     rect(26,24,972,552,.98f,.98f,.97f);
