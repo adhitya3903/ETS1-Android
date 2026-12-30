@@ -2,14 +2,18 @@
 #include <android/log.h>
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
+#include <string>
 #include "renderer.h"
+#include "graphics_settings.h"
 
 #define LOG_TAG "ETS1Android"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLSurface surface = EGL_NO_SURFACE;
 static EGLContext context = EGL_NO_CONTEXT;
+static ets1::GraphicsSettings graphicsSettings;
 
 static bool initEgl(ANativeWindow* window) {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -23,7 +27,6 @@ static bool initEgl(ANativeWindow* window) {
     EGLConfig config{};
     EGLint count = 0;
     if (!eglChooseConfig(display, attrs, &config, 1, &count) || count == 0) return false;
-    const EGLint visual[] = { EGL_NATIVE_VISUAL_ID, 0, EGL_NONE };
     EGLint format = 0;
     eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &format);
     ANativeWindow_setBuffersGeometry(window, 0, 0, format);
@@ -41,7 +44,9 @@ static void destroyEgl() {
         if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
         eglTerminate(display);
     }
-    display = EGL_NO_DISPLAY; surface = EGL_NO_SURFACE; context = EGL_NO_CONTEXT;
+    display = EGL_NO_DISPLAY;
+    surface = EGL_NO_SURFACE;
+    context = EGL_NO_CONTEXT;
 }
 
 static void handleCmd(android_app* app, int32_t cmd) {
@@ -49,8 +54,21 @@ static void handleCmd(android_app* app, int32_t cmd) {
         if (initEgl(app->window)) {
             ets1::initRenderer();
             ets1::resizeRenderer(ANativeWindow_getWidth(app->window), ANativeWindow_getHeight(app->window));
+
+            const ets1::DeviceCapabilities device = ets1::detectDeviceCapabilities();
+            const std::string configPath = std::string(app->activity->internalDataPath) + "/graphics.cfg";
+            graphicsSettings = ets1::loadGraphicsSettings(configPath, device);
+            if (!ets1::saveGraphicsSettings(configPath, graphicsSettings)) {
+                LOGE("Could not save graphics settings to %s", configPath.c_str());
+            }
+            LOGI("Graphics profile: %s, scale=%d%%, RAM proxy=%dMB, max texture=%d, ES3=%s",
+                 ets1::presetName(graphicsSettings.preset),
+                 graphicsSettings.renderScalePercent, device.memoryClassMb,
+                 device.maxTextureSize, device.hasEs3 ? "yes" : "no");
             LOGI("Native renderer initialized");
-        } else LOGI("EGL initialization failed");
+        } else {
+            LOGE("EGL initialization failed");
+        }
     } else if (cmd == APP_CMD_TERM_WINDOW) {
         ets1::shutdownRenderer();
         destroyEgl();
@@ -66,7 +84,10 @@ void android_main(android_app* app) {
         while (ALooper_pollOnce(display == EGL_NO_DISPLAY ? -1 : 0, nullptr, &events,
                                 reinterpret_cast<void**>(&source)) >= 0) {
             if (source) source->process(app, source);
-            if (app->destroyRequested) { destroyEgl(); return; }
+            if (app->destroyRequested) {
+                destroyEgl();
+                return;
+            }
         }
         if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
             ets1::drawFrame();
