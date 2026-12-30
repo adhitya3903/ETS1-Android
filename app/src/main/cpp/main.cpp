@@ -13,7 +13,7 @@
 static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLSurface surface = EGL_NO_SURFACE;
 static EGLContext context = EGL_NO_CONTEXT;
-static ets1::GraphicsSettings graphicsSettings;
+static ets1::GraphicsSettings graphicsSettings;\nstatic std::string graphicsConfigPath;\n\nstatic int32_t handleInput(android_app* app, AInputEvent* event) {\n    if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;\n    const int action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;\n    if (action != AMOTION_EVENT_ACTION_UP) return 1;\n    const float x = AMotionEvent_getX(event, 0);\n    const float y = AMotionEvent_getY(event, 0);\n    ets1::handleTouch(x, y, 1, graphicsSettings);\n    if (!graphicsConfigPath.empty()) ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings);\n    return 1;\n}
 
 static bool initEgl(ANativeWindow* window) {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -81,7 +81,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
 
 void android_main(android_app* app) {
     app_dummy();
-    app->onAppCmd = handleCmd;
+    app->onAppCmd = handleCmd;\n    app->onInputEvent = handleInput;
     while (true) {
         int events = 0;
         android_poll_source* source = nullptr;
@@ -94,7 +94,7 @@ void android_main(android_app* app) {
             }
         }
         if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
-            ets1::drawFrame();
+            ets1::drawFrame(graphicsSettings);
             eglSwapBuffers(display, surface);
         }
     }
