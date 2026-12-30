@@ -38,3 +38,12 @@ This is a visual and interaction prototype, not a pixel-perfect recreation. The 
 The user-provided RAR was inspected locally without uploading its contents to the repository. It contains a Windows ETS1 installation with a 414,788,039-byte `base.scs`. That file is a ZIP-compatible archive containing 9,445 entries (about 413 MB uncompressed). In this sample all entries use ZIP's stored/no-compression method. The archive includes SII definitions, PMG/PMD model data, DDS textures, TOBJ texture references, material/effect files, and OGG audio. The outer RAR also contains the original Windows EXE/DLL files; these are not Android-compatible and are not used by this native port.
 
 A first-pass C++ `ScsArchive` reader has been added. It indexes the ZIP central directory and reads individual stored entries on demand, with bounds checks and explicit rejection of ZIP64, multi-disk, and compressed entries. This is a data-access foundation only; model/texture/material decoding and rendering remain separate tasks.
+
+
+## Android game-data placement (first integration)
+
+The app checks this app-specific external-storage location at startup:
+
+`Android/data/com.riska.ets1/files/ets1/base.scs`
+
+Create the `ets1` folder and copy the user's own `base.scs` there. The APK does not bundle the large game archive. On Android 11 and newer, Android/data is protected from many file managers; users may need to copy the file from a PC over USB or use an Android file manager that has authorized access. The current implementation mounts the archive at startup and logs the entry count; it does not yet render the game's assets. If the archive is absent, the app continues to the prototype screen and logs the expected path.
