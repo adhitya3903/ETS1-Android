@@ -1,18 +1,25 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(ets1_android)
 
+add_library(app-glue STATIC
+    ${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c
+)
+target_include_directories(app-glue PUBLIC
+    ${ANDROID_NDK}/sources/android/native_app_glue
+)
+
 add_library(ets1 SHARED
     main.cpp
     renderer.cpp
     graphics_settings.cpp
 )
-
+target_include_directories(ets1 PRIVATE
+    ${ANDROID_NDK}/sources/android/native_app_glue
+)
 find_library(log-lib log)
 find_library(android-lib android)
 find_library(gles-lib GLESv2)
-
+find_library(egl-lib EGL)
 target_link_libraries(ets1
-    ${android-lib}
-    ${log-lib}
-    ${gles-lib}
+    app-glue ${android-lib} ${log-lib} ${gles-lib} ${egl-lib}
 )
