@@ -17,6 +17,7 @@ add_library(ets1 SHARED
     dds_texture.cpp
     dds_decode.cpp
     dds_asset_loader.cpp
+    gl_texture.cpp
     storage_paths.cpp
 )
 target_include_directories(ets1 PRIVATE
