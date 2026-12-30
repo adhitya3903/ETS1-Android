@@ -12,6 +12,7 @@ add_library(ets1 SHARED
     main.cpp
     renderer.cpp
     graphics_settings.cpp
+    scs_archive.cpp
 )
 target_include_directories(ets1 PRIVATE
     ${ANDROID_NDK}/sources/android/native_app_glue
