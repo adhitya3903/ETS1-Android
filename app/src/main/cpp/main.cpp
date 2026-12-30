@@ -8,6 +8,7 @@
 #include "graphics_settings.h"
 #include "scs_archive.h"
 #include "scs_asset_catalog.h"
+#include "storage_paths.h"
 
 #define LOG_TAG "ETS1Android"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -18,6 +19,7 @@ static EGLSurface surface = EGL_NO_SURFACE;
 static EGLContext context = EGL_NO_CONTEXT;
 static ets1::GraphicsSettings graphicsSettings;
 static std::string graphicsConfigPath;
+static ets1::StoragePaths storagePaths;
 static ets1::ScsArchive gameArchive;
 static ets1::AssetCatalog assetCatalog;
 
@@ -78,15 +80,31 @@ static void handleCmd(android_app* app, int32_t cmd) {
         ets1::resizeRenderer(ANativeWindow_getWidth(app->window),
                              ANativeWindow_getHeight(app->window));
         const ets1::DeviceCapabilities device = ets1::detectDeviceCapabilities();
-        graphicsConfigPath = std::string(app->activity->internalDataPath) + "/graphics.cfg";
+        std::string storageError;
+        const std::string appFilesPath = app->activity->externalDataPath
+            ? app->activity->externalDataPath : app->activity->internalDataPath;
+        if (!ets1::initializeStorage(appFilesPath, storagePaths, &storageError)) {
+            LOGE("Storage initialization failed: %s", storageError.c_str());
+        } else {
+            ets1::appendGameLog(storagePaths, "Hachiroku Official - ETS1 Android started");
+            ets1::appendGameLog(storagePaths, "User folders: Documents, Metadata, Others");
+        }
+        graphicsConfigPath = storagePaths.config.empty()
+            ? std::string(app->activity->internalDataPath) + "/graphics.cfg"
+            : storagePaths.config;
         graphicsSettings = ets1::loadGraphicsSettings(graphicsConfigPath, device);
-        if (!ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings))
+        if (!ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings)) {
             LOGE("Could not save graphics settings to %s", graphicsConfigPath.c_str());
-        const std::string archivePath = std::string(app->activity->externalDataPath) + "/ets1/base.scs";
+            ets1::appendGameLog(storagePaths, "ERROR: Could not save graphics config");
+        }
+        const std::string archivePath = storagePaths.baseArchive.empty()
+            ? std::string(app->activity->externalDataPath) + "/Metadata/base.scs"
+            : storagePaths.baseArchive;
         std::string archiveError;
         if (gameArchive.open(archivePath, &archiveError)) {
             assetCatalog = ets1::buildAssetCatalog(gameArchive);
             LOGI("Mounted ETS1 archive: %s (%zu entries)", archivePath.c_str(), gameArchive.entryCount());
+            ets1::appendGameLog(storagePaths, "Mounted base.scs successfully");
             LOGI("Asset catalog: models=%zu textures=%zu textureRefs=%zu materials=%zu definitions=%zu audio=%zu other=%zu",
                  assetCatalog.models, assetCatalog.textures, assetCatalog.textureRefs,
                  assetCatalog.materials, assetCatalog.definitions, assetCatalog.audio, assetCatalog.other);
@@ -94,9 +112,16 @@ static void handleCmd(android_app* app, int32_t cmd) {
             (void)gpu;
         } else {
             LOGI("ETS1 data not mounted yet: %s (%s)", archivePath.c_str(), archiveError.c_str());
+            ets1::appendGameLog(storagePaths, "WARNING: base.scs not mounted: " + archiveError);
         }
         const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
         const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+        char startupSummary[256];
+        std::snprintf(startupSummary, sizeof(startupSummary),
+                      "Graphics preset=%s scale=%d%% RAM=%dMB GPU=%s GL=%s",
+                      ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
+                      device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
+        ets1::appendGameLog(storagePaths, startupSummary);
         LOGI("Preset=%s scale=%d%% RAM=%dMB GPU=%s GL=%s",
              ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
              device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
