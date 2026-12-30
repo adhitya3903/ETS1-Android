@@ -10,6 +10,9 @@
 #include "scs_archive.h"
 #include "scs_asset_catalog.h"
 #include "storage_paths.h"
+#include "gl_texture.h"
+#include <algorithm>
+#include <cctype>
 
 #define LOG_TAG "ETS1Android"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -23,6 +26,7 @@ static std::string graphicsConfigPath;
 static ets1::StoragePaths storagePaths;
 static ets1::ScsArchive gameArchive;
 static ets1::AssetCatalog assetCatalog;
+static GLuint diagnosticTexture = 0;
 
 static int32_t handleInput(android_app*, AInputEvent* event) {
     if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
@@ -109,6 +113,31 @@ static void handleCmd(android_app* app, int32_t cmd) {
             LOGI("Asset catalog: models=%zu textures=%zu textureRefs=%zu materials=%zu definitions=%zu audio=%zu other=%zu",
                  assetCatalog.models, assetCatalog.textures, assetCatalog.textureRefs,
                  assetCatalog.materials, assetCatalog.definitions, assetCatalog.audio, assetCatalog.other);
+            // Diagnostic milestone: decode and upload one real DDS from base.scs.
+            // The texture is not yet connected to a visible 3D scene.
+            for (const auto& entry : gameArchive.entries()) {
+                const size_t dot = entry.name.find_last_of('.');
+                if (dot == std::string::npos) continue;
+                std::string extension = entry.name.substr(dot);
+                std::transform(extension.begin(), extension.end(), extension.begin(),
+                               [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                if (extension != ".dds") continue;
+                ets1::DecodedTexture decoded;
+                std::string textureError;
+                if (ets1::loadDdsRgba8(gameArchive, entry.name, decoded, &textureError)) {
+                    diagnosticTexture = ets1::uploadDdsTexture(decoded, &textureError);
+                    if (diagnosticTexture != 0) {
+                        LOGI("DDS diagnostic upload OK: %s (%ux%u, %zu RGBA bytes)",
+                             entry.name.c_str(), decoded.info.width, decoded.info.height,
+                             decoded.rgba.size());
+                        ets1::appendGameLog(storagePaths, "DDS diagnostic upload OK: " + entry.name);
+                    } else {
+                        LOGE("DDS upload failed for %s: %s", entry.name.c_str(), textureError.c_str());
+                    }
+                    break;
+                }
+                LOGI("Skipping unsupported DDS %s: %s", entry.name.c_str(), textureError.c_str());
+            }
             const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
             (void)gpu;
         } else {
@@ -127,6 +156,10 @@ static void handleCmd(android_app* app, int32_t cmd) {
              ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
              device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
     } else if (cmd == APP_CMD_TERM_WINDOW) {
+        if (diagnosticTexture != 0) {
+            ets1::destroyGlTexture(diagnosticTexture);
+            diagnosticTexture = 0;
+        }
         ets1::shutdownRenderer();
         destroyEgl();
     }
@@ -144,6 +177,10 @@ void android_main(android_app* app) {
                                            reinterpret_cast<void**>(&source));
         if (ident >= 0 && source) source->process(app, source);
         if (app->destroyRequested) {
+            if (diagnosticTexture != 0 && display != EGL_NO_DISPLAY) {
+                ets1::destroyGlTexture(diagnosticTexture);
+                diagnosticTexture = 0;
+            }
             gameArchive.close();
             destroyEgl();
             return;
