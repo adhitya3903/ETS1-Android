@@ -10,6 +10,7 @@
 #include <string>
 #include <cstdio>
 #include "renderer.h"
+#include "audio_player.h"
 #include "graphics_settings.h"
 #include "scs_archive.h"
 #include "scs_asset_catalog.h"
@@ -35,6 +36,7 @@ static ets1::GraphicsSettings graphicsSettings;
 static std::string graphicsConfigPath;
 static ets1::StoragePaths storagePaths;
 static ets1::ScsArchive gameArchive;
+static JavaVM* javaVm = nullptr;
 static ets1::AssetCatalog assetCatalog;
 static ets1::SessionController sessionController;
 static GLuint diagnosticTexture = 0;
@@ -82,6 +84,8 @@ static int32_t handleInput(android_app*, AInputEvent* event) {
     if (action != AMOTION_EVENT_ACTION_UP) return 1;
     ets1::handleTouch(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0),
                       1, graphicsSettings);
+    ets1::syncMusicSettings(graphicsSettings.musicEnabled,
+                            graphicsSettings.musicVolume * graphicsSettings.masterVolume / 100);
     if (ets1::consumeDeleteSaveRequest()) {
         const size_t index = ets1::selectedSaveGameIndex();
         std::vector<std::string> current;
@@ -189,7 +193,7 @@ static void destroyEgl() {
 static std::thread loadThread;
 static std::atomic<bool> loadDone{false};
 static std::atomic<float> loadProgress{0.1f};
-static bool loadStarted = false, uiApplied = false, hasTexture = false;
+static bool loadStarted = false, uiApplied = false, hasTexture = false, musicStarted = false;
 static std::vector<std::string> pendingEntries;
 static ets1::DecodedTexture pendingTexture;
 
@@ -290,6 +294,35 @@ static void pollLoading() {
     if (!loadDone) { ets1::setStartupProgress(loadProgress, false); return; }
     if (loadThread.joinable()) loadThread.join();
     ets1::setAssetBrowserData(pendingEntries, assetCatalog);
+    if (!musicStarted && gameArchive.isOpen()) {
+        std::string musicEntry;
+        for (const auto& entry : gameArchive.entries()) {
+            std::string name = entry.name;
+            std::transform(name.begin(), name.end(), name.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (name == "sound/music/main.ogg" || name == "sound/music/main.mp3" ||
+                name == "sound/music/main.wav") { musicEntry = entry.name; break; }
+        }
+        if (!musicEntry.empty()) {
+            const std::string cacheDir = storagePaths.root + "/cache";
+            mkdir(cacheDir.c_str(), 0700);
+            std::string audioError;
+            const size_t dot = musicEntry.find_last_of('.');
+            const std::string ext = dot == std::string::npos ? ".ogg" : musicEntry.substr(dot);
+            if (ets1::startMusicFromArchive(javaVm, gameArchive, musicEntry,
+                    cacheDir + "/ets1_lobby_music" + ext,
+                    graphicsSettings.musicEnabled,
+                    graphicsSettings.musicVolume * graphicsSettings.masterVolume / 100,
+                    &audioError)) {
+                musicStarted = true;
+                LOGI("Lobby music started from base.scs: %s", musicEntry.c_str());
+                ets1::appendGameLog(storagePaths, "Lobby music started: " + musicEntry);
+            } else {
+                LOGE("Lobby music unavailable (%s): %s", musicEntry.c_str(), audioError.c_str());
+                ets1::appendGameLog(storagePaths, "WARNING: lobby music failed: " + audioError);
+            }
+        } else LOGI("No supported main music entry found in base.scs");
+    }
     if (hasTexture) {
         std::string error;
         diagnosticTexture = ets1::uploadDdsTexture(pendingTexture, &error);
@@ -311,6 +344,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             LOGE("EGL initialization failed");
             return;
         }
+        javaVm = app->activity->vm;
         ets1::initRenderer(app->activity->assetManager);
         ets1::resizeRenderer(ANativeWindow_getWidth(app->window),
                              ANativeWindow_getHeight(app->window));
@@ -398,6 +432,8 @@ void android_main(android_app* app) {
                 diagnosticTexture = 0;
             }
             if (loadThread.joinable()) loadThread.join();
+            ets1::stopMusic();
+            musicStarted = false;
             gameArchive.close();
             destroyEgl();
             // matikan proses saat Exit supaya tidak ada state lama yang tersisa
