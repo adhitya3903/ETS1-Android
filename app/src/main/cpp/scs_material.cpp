@@ -10,8 +10,7 @@ bool safePath(const std::string& p,const char* ext){if(p.empty()||p.size()>4096|
 bool parsePmdMaterialReferences(const std::vector<uint8_t>& b,PmdMaterialReferences& out,std::string* error){
  if(b.size()<8||b.size()>64u*1024u*1024u){fail(error,"PMD size is outside supported bounds");return false;}
  if(u32le(b,0)!=4u){fail(error,"Unsupported PMD version");return false;}
- PmdMaterialReferences parsed;parsed.version=4;
- size_t p=4;
+ PmdMaterialReferences parsed;parsed.version=4;size_t p=4;
  while(p<b.size()){
   if(b[p]!='/'){++p;continue;}const size_t start=p;
   while(p<b.size()&&b[p]!=0&&p-start<=4096)++p;
@@ -23,6 +22,28 @@ bool parsePmdMaterialReferences(const std::vector<uint8_t>& b,PmdMaterialReferen
  std::sort(parsed.materials.begin(),parsed.materials.end());
  parsed.materials.erase(std::unique(parsed.materials.begin(),parsed.materials.end()),parsed.materials.end());
  if(parsed.materials.empty()){fail(error,"No supported .mat references found in PMD");return false;}
+ out=std::move(parsed);return true;
+}
+bool parseMatTextureReferences(const std::vector<uint8_t>& b,std::vector<std::string>& out,std::string* error){
+ if(b.empty()||b.size()>4u*1024u*1024u){fail(error,"MAT size is outside supported bounds");return false;}
+ std::vector<std::string> parsed;
+ // MAT is a text material definition. Only quoted, complete .tobj paths are accepted.
+ size_t p=0;
+ while(p<b.size()){
+  while(p<b.size()&&b[p]!='"')++p;
+  if(p==b.size())break;
+  const size_t start=++p;
+  while(p<b.size()&&b[p]!='"'&&p-start<=4096)++p;
+  if(p==b.size())break;
+  if(p-start<=4096){
+   std::string candidate(reinterpret_cast<const char*>(b.data()+start),p-start);
+   if(safePath(candidate,".tobj"))parsed.push_back(std::move(candidate));
+  }
+  ++p;
+ }
+ std::sort(parsed.begin(),parsed.end());
+ parsed.erase(std::unique(parsed.begin(),parsed.end()),parsed.end());
+ if(parsed.empty()){fail(error,"No quoted .tobj references found in MAT");return false;}
  out=std::move(parsed);return true;
 }
 bool parseTobjTexturePath(const std::vector<uint8_t>& b,std::string& path,std::string* error){

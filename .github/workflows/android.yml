@@ -73,7 +73,7 @@ jobs:
             app/src/main/cpp/scs_archive.cpp -lz -o /tmp/scs_model_test
           /tmp/scs_model_test
 
-      - name: Run PMD material and TOBJ texture-path tests
+      - name: Run PMD, MAT material and TOBJ texture-path tests
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \
             tests/scs_material_test.cpp app/src/main/cpp/scs_material.cpp \
