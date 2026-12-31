@@ -10,6 +10,7 @@
 #include "scs_archive.h"
 #include "scs_asset_catalog.h"
 #include "storage_paths.h"
+#include "session_controller.h"
 #include "gl_texture.h"
 #include <algorithm>
 #include <cctype>
@@ -26,6 +27,7 @@ static std::string graphicsConfigPath;
 static ets1::StoragePaths storagePaths;
 static ets1::ScsArchive gameArchive;
 static ets1::AssetCatalog assetCatalog;
+static ets1::SessionController sessionController;
 static GLuint diagnosticTexture = 0;
 
 static int32_t handleInput(android_app*, AInputEvent* event) {
@@ -123,6 +125,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             LOGE("Storage initialization failed: %s", storageError.c_str());
         } else {
             ets1::appendGameLog(storagePaths, "Hachiroku Official - ETS1 Android started");
+            ets1::appendGameLog(storagePaths, "Session mode: OFFLINE READY (online is optional)");
             ets1::appendGameLog(storagePaths, "User folders: Documents, Metadata, Others");
         }
         graphicsConfigPath = storagePaths.config.empty()
