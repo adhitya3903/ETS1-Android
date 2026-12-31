@@ -15,6 +15,7 @@ float sx=1.f, sy=1.f;
 int selectedTab=0;
 int lobbyPage=0; // 0 lobby, 1 options, 2 load-game panel, 3 credits, 4 confirmation, 5 new game, 6 asset browser
 std::vector<std::string> browserAssets;
+std::string selectedAssetPath;
 AssetCatalog browserCatalog;
 size_t browserPage=0;
 
@@ -83,9 +84,9 @@ bool initRenderer(){
  glClearColor(.12f,.15f,.17f,1); initTextRenderer(); return glGetError()==GL_NO_ERROR;
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
-void drawTexturePreview(){
+void drawTexturePreviewAt(float x,float y,float w,float h){
  if(!previewTexture || !previewProgram || previewPosition<0 || previewUv<0 || previewSampler<0)return;
- const float x0=700.f*sx,x1=970.f*sx,y0=100.f*sy,y1=300.f*sy;
+ const float x0=x*sx,x1=(x+w)*sx,y0=y*sy,y1=(y+h)*sy;
  const float l=2.f*x0/screenW-1.f,r=2.f*x1/screenW-1.f,t=1.f-2.f*y0/screenH,b=1.f-2.f*y1/screenH;
  const GLfloat vertices[]={l,b,0,1,r,b,1,1,l,t,0,0,r,t,1,0};
  glUseProgram(previewProgram); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,previewTexture); glUniform1i(previewSampler,0);
@@ -148,7 +149,7 @@ void drawFrame(const GraphicsSettings& s) {
       label("TRUCK SHOWROOM",405,175,1.5f,.42f,.42f,.40f);
       if (previewTexture) {
         rect(385,210,250,145,.12f,.13f,.15f);
-        drawTexturePreview();
+        drawTexturePreviewAt(390,215,240,135);
       } else {
         label("WAITING FOR GAME TEXTURE",390,255,1.1f,.55f,.55f,.53f);
       }
@@ -179,7 +180,7 @@ void drawFrame(const GraphicsSettings& s) {
         const size_t index=start+row;
         const float yy=164.f+row*36.f;
         if (index < browserAssets.size()) {
-          if (row==0) rect(66,yy-5,444,30,.82f,.75f,.62f);
+          if (browserAssets[index] == selectedAssetPath) rect(66,yy-5,444,30,.82f,.75f,.62f);
           label(browserAssets[index].c_str(),76,yy,0.95f,.18f,.18f,.18f);
         } else {
           label("NO MORE ASSETS",76,yy,0.95f,.55f,.55f,.55f);
@@ -195,8 +196,9 @@ void drawFrame(const GraphicsSettings& s) {
       label("MAT MATERIALS",575,340,1.0f); label(std::to_string(browserCatalog.materials).c_str(),850,340,1.0f,.95f,.78f,.45f);
       label("TOTAL ARCHIVE ENTRIES",575,385,1.0f); label(std::to_string(browserCatalog.total).c_str(),850,385,1.0f,.95f,.78f,.45f);
       label("TEXTURE PREVIEW",575,430,1.0f,.98f,.80f,.48f);
-      if (previewTexture) drawTexturePreview();
-      else label("NO COMPATIBLE DDS FOUND",575,462,0.9f,.90f,.90f,.90f);
+      if (previewTexture) drawTexturePreviewAt(650,405,280,105);
+      else label("SELECT A DDS TO PREVIEW",575,462,0.9f,.90f,.90f,.90f);
+      if (!selectedAssetPath.empty()) label(selectedAssetPath.c_str(),575,495,0.65f,.78f,.78f,.74f);
       rect(55,535,110,28,.25f,.25f,.26f); label("BACK",85,544,1.1f);
       rect(185,535,110,28,.25f,.25f,.26f); label("PREV",215,544,1.1f);
       rect(310,535,110,28,.25f,.25f,.26f); label("NEXT",340,544,1.1f);
@@ -275,6 +277,13 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if (lobbyPage == 6) {
+      // Select an archive entry from the visible list; DDS entries are decoded on demand.
+      if (ux >= 66 && ux <= 510 && uy >= 158 && uy < 488) {
+        const size_t row = static_cast<size_t>((uy - 158) / 36);
+        const size_t index = browserPage * 9 + row;
+        if (index < browserAssets.size()) selectedAssetPath = browserAssets[index];
+        return;
+      }
       // Asset Browser navigation: BACK, PREV and NEXT controls.
       if (uy >= 530 && uy <= 570) {
         if (ux >= 55 && ux <= 165) {
@@ -307,6 +316,11 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     else if(ux>=315&&ux<=675&&uy>=345&&uy<=375){s.renderScalePercent=50+(int)((ux-315)/360*100);s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=440&&uy>=430&&uy<=460){/* Apply is persisted by activity layer. */}
     else if(ux>=450&&ux<=575&&uy>=430&&uy<=460){s=makePreset(Preset::Auto,detectDeviceCapabilities());}
+}
+std::string takeSelectedAssetPath() {
+    std::string path = selectedAssetPath;
+    selectedAssetPath.clear();
+    return path;
 }
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog) {
     browserAssets = assets;
