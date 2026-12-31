@@ -40,6 +40,7 @@ private:
     FILE* file_ = nullptr;
     std::vector<Entry> entries_;
     std::unordered_map<std::string, size_t> lookup_;
+    std::unordered_map<std::string, size_t> normalizedLookup_;
 };
 
 } // namespace ets1
