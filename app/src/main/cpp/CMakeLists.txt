@@ -21,6 +21,7 @@ add_library(ets1 SHARED
     gl_texture.cpp
     storage_paths.cpp
     session_controller.cpp
+    frame_stats.cpp
 )
 target_include_directories(ets1 PRIVATE
     ${ANDROID_NDK}/sources/android/native_app_glue
