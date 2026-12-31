@@ -237,9 +237,16 @@ void labelC(const char* s,float cx,float y,float scale,float r=.96f,float g=.96f
 }
 // latar lobby + menu bawah; active = indeks menu terpilih (-1 = tidak ada)
 void drawLobby(int active){
-    for(int i=0;i<24;i++){const float c=.99f-.0035f*i; rect(0,i*19.8f,1024,20,c,c,c);}
-    for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
-    rect(0,540,1024,60,.91f,.91f,.91f);
+    if(lobbyPage==0 && lobbyModelReady){
+        glClearColor(.075f,.095f,.12f,1.f);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        drawLobbyModel();
+        rect(0,0,1024,475,.035f,.045f,.06f,.30f);
+        rect(0,475,1024,125,.025f,.03f,.04f,.82f);
+    } else {
+        for(int i=0;i<24;i++){const float c=.99f-.0035f*i; rect(0,i*19.8f,1024,20,c,c,c);}
+        for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
+        rect(0,540,1024,60,.91f,.91f,.91f);
+    }
     labelC("EURO TRUCK",512,42,2.8f,1.f,.60f,0.f);
     rect(440,88,144,28,.72f,.08f,.10f);
     labelC("SIMULATOR",512,95,1.4f);
