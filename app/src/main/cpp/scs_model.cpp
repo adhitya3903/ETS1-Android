@@ -98,7 +98,7 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
         if(normal!=-1) {
             const size_t na=static_cast<size_t>(normal)+stride*static_cast<size_t>(n);
             for(size_t k=0;k<3;k++) mesh.normals.push_back(f32(b,na+k*4));
-        } else mesh.normals.insert(mesh.normals.end(),{0.f,1.f,0.f});
+        } else mesh.normals.insert(mesh.normals.end(),{0.f,0.f,0.f});
         if(uv!=-1 && uvWidth>0) {
             const size_t ua=static_cast<size_t>(uv)+stride*static_cast<size_t>(n);
             mesh.texcoords.push_back(f32(b,ua));
