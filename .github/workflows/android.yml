@@ -25,16 +25,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub-hosted Ubuntu runners already include Android command-line tools.
-      # Avoid android-actions/setup-android here: its legacy "tools" package
-      # request currently fails because that SDK package is no longer published.
       - name: Accept Android SDK licenses and install build tools
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
 
-      # Persist the Android debug signing key so later APKs can update
-      # an already-installed debug build instead of failing signature checks.
+      # Keep the same debug key across builds so standard APK updates remain installable.
       - uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
@@ -58,12 +54,9 @@ jobs:
       - name: Run native DDS decoder regression tests
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \
-            tests/dds_decode_test.cpp \
-            app/src/main/cpp/dds_texture.cpp \
-            app/src/main/cpp/dds_decode.cpp \
-            app/src/main/cpp/dds_asset_loader.cpp \
-            app/src/main/cpp/scs_archive.cpp \
-            -lz -o /tmp/dds_decode_test
+            tests/dds_decode_test.cpp app/src/main/cpp/dds_texture.cpp \
+            app/src/main/cpp/dds_decode.cpp app/src/main/cpp/dds_asset_loader.cpp \
+            app/src/main/cpp/scs_archive.cpp -lz -o /tmp/dds_decode_test
           /tmp/dds_decode_test
 
       - name: Run SCS ZIP stored/deflate reader tests
@@ -83,8 +76,7 @@ jobs:
       - name: Run offline-first session controller tests
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \
-            tests/session_controller_test.cpp \
-            app/src/main/cpp/session_controller.cpp \
+            tests/session_controller_test.cpp app/src/main/cpp/session_controller.cpp \
             -o /tmp/session_controller_test
           /tmp/session_controller_test
 
@@ -101,20 +93,19 @@ jobs:
           import re
           from pathlib import Path
           manifest = Path("app/src/main/AndroidManifest.xml").read_text()
-          permissions = re.findall(r'<uses-permission(?:-sdk-\d+)?[^>]*android:name="([^"]+)"', manifest)
-          allowed = {"android.permission.INTERNET"}
-          unexpected = sorted(set(permissions) - allowed)
+          permissions = re.findall(r'<uses-permission(?:-sdk-\\d+)?[^>]*android:name="([^"]+)"', manifest)
+          unexpected = sorted(set(permissions) - {"android.permission.INTERNET"})
           if unexpected:
               raise SystemExit("Unexpected Android permissions: " + ", ".join(unexpected))
-          if "android:allowBackup=\"false\"" not in manifest:
+          if 'android:allowBackup="false"' not in manifest:
               raise SystemExit("allowBackup must remain disabled")
-          if "android:usesCleartextTraffic=\"false\"" not in manifest:
+          if 'android:usesCleartextTraffic="false"' not in manifest:
               raise SystemExit("Cleartext traffic must remain disabled")
           print("Manifest security audit passed; permissions:", permissions)
           PY
 
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Build standard and KitKat debug APKs
+        run: gradle --no-daemon assembleStandardDebug assembleLegacyKitkatDebug
 
       - name: Persist Android debug signing key
         if: success()
@@ -123,18 +114,24 @@ jobs:
           path: ~/.android/debug.keystore
           key: ets1-android-debug-signing-key-v1
 
-      - name: Verify APK package and signing
+      - name: Verify APK packages and signing
         run: |
-          APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
-          test -n "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.ets1.mobile.port' versionCode='5' versionName='0.1.4'"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
-          sha256sum "$APK"
+          STANDARD="app/build/outputs/apk/standard/debug/app-standard-debug.apk"
+          LEGACY="app/build/outputs/apk/legacyKitkat/debug/app-legacyKitkat-debug.apk"
+          test -s "$STANDARD"
+          test -s "$LEGACY"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$STANDARD" | grep -F "package: name='com.ets1.mobile.port' versionCode='5' versionName='0.1.4'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$LEGACY" | grep -F "package: name='com.ets1.mobile.port.kitkat' versionCode='5005' versionName='0.1.4-kitkat'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$STANDARD"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$LEGACY"
+          sha256sum "$STANDARD" "$LEGACY"
 
-      - name: Upload debug APK
+      - name: Upload standard and KitKat debug APKs
         uses: actions/upload-artifact@v4
         with:
-          name: ets1-mobile-port-debug-v0.1.4
-          path: app/build/outputs/apk/debug/*.apk
+          name: ets1-mobile-port-debug-apks
+          path: |
+            app/build/outputs/apk/standard/debug/*.apk
+            app/build/outputs/apk/legacyKitkat/debug/*.apk
           if-no-files-found: error
           retention-days: 14

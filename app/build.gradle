@@ -5,6 +5,8 @@ plugins {
 android {
     namespace 'com.ets1.mobile.port'
     compileSdk 36
+    // NDK r26 retains API 19 support; NDK r27+ rejects KitKat at configure time.
+    ndkVersion '26.3.11579264'
 
     defaultConfig {
         applicationId 'com.ets1.mobile.port'
@@ -19,6 +21,20 @@ android {
             cmake {
                 cppFlags '-std=c++17 -Wall -Wextra'
             }
+        }
+    }
+
+    flavorDimensions += 'deviceApi'
+    productFlavors {
+        standard {
+            dimension 'deviceApi'
+        }
+        legacyKitkat {
+            dimension 'deviceApi'
+            minSdk 19
+            applicationIdSuffix '.kitkat'
+            versionCode 5005
+            versionNameSuffix '-kitkat'
         }
     }
 
