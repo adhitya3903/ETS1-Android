@@ -25,6 +25,13 @@ int main() {
            loaded.truckId==2 && loaded.currentCity=="Berlin");
     assert(!store.loadCareer(b.id,loaded,&error));
     assert(!store.select("../bad",&error));
+    // Invalid state must never replace the last valid career save.
+    ets1::CareerState invalid=saved;
+    invalid.money=-1;
+    assert(!store.saveCareer(a.id,invalid,&error));
+    ets1::CareerState stillValid;
+    assert(store.loadCareer(a.id,stillValid,&error));
+    assert(stillValid.money==saved.money && stillValid.currentCity==saved.currentCity);
     char command[512]; std::snprintf(command,sizeof(command),"rm -rf '%s'",root);
     assert(std::system(command)==0);
     return 0;
