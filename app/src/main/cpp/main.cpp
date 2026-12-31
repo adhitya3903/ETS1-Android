@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cctype>
 #include <dirent.h>
+#include <unistd.h>
 #include <algorithm>
 
 #define LOG_TAG "ETS1Android"
@@ -54,6 +55,32 @@ static int32_t handleInput(android_app*, AInputEvent* event) {
     if (action != AMOTION_EVENT_ACTION_UP) return 1;
     ets1::handleTouch(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0),
                       1, graphicsSettings);
+    if (ets1::consumeDeleteSaveRequest()) {
+        const size_t index = ets1::selectedSaveGameIndex();
+        std::vector<std::string> current;
+        if (!storagePaths.save.empty()) {
+            DIR* dir = opendir(storagePaths.save.c_str());
+            if (dir) {
+                while (dirent* e = readdir(dir)) if (e->d_name[0] != '.') current.emplace_back(e->d_name);
+                closedir(dir);
+                std::sort(current.begin(), current.end());
+            }
+        }
+        if (index < current.size() && current[index].find('/') == std::string::npos &&
+            current[index].find("..") == std::string::npos) {
+            const std::string target = storagePaths.save + "/" + current[index];
+            if (unlink(target.c_str()) == 0) {
+                LOGI("Deleted save entry: %s", current[index].c_str());
+                ets1::appendGameLog(storagePaths, "Deleted save entry: " + current[index]);
+            } else LOGE("Could not delete save entry: %s", current[index].c_str());
+        }
+        refreshSaveSlots();
+        ets1::setStartupProgress(0.22f, false);
+    }
+    if (ets1::consumeLoadSaveRequest()) {
+        LOGI("Load requested, but ETS1 save parser/game-state restore is not implemented yet");
+        ets1::appendGameLog(storagePaths, "Load requested: save parser/game-state restore is not implemented");
+    }
     const std::string selectedAsset = ets1::takeSelectedAssetPath();
     if (!selectedAsset.empty()) {
         const size_t dot = selectedAsset.find_last_of('.');
@@ -133,6 +160,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             return;
         }
         ets1::initRenderer(app->activity->assetManager);
+        ets1::setStartupProgress(0.08f, false);
         ets1::resizeRenderer(ANativeWindow_getWidth(app->window),
                              ANativeWindow_getHeight(app->window));
         const ets1::DeviceCapabilities device = ets1::detectDeviceCapabilities();
@@ -151,6 +179,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             ? std::string(app->activity->internalDataPath) + "/graphics.cfg"
             : storagePaths.config;
         graphicsSettings = ets1::loadGraphicsSettings(graphicsConfigPath, device);
+        ets1::setStartupProgress(0.34f, false);
         if (!ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings)) {
             LOGE("Could not save graphics settings to %s", graphicsConfigPath.c_str());
             ets1::appendGameLog(storagePaths, "ERROR: Could not save graphics config");
@@ -179,6 +208,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             ets1::setAssetBrowserData(browserEntries, assetCatalog);
             LOGI("Mounted ETS1 archive: %s (%zu entries)", archivePath.c_str(), gameArchive.entryCount());
             ets1::appendGameLog(storagePaths, "Mounted base.scs successfully");
+            ets1::setStartupProgress(0.82f, false);
             LOGI("Asset catalog: pmg=%zu pmd=%zu pma=%zu pmc=%zu ppd=%zu dds=%zu tobj=%zu mat=%zu sii=%zu ogg=%zu other=%zu",
                  assetCatalog.modelGeometry, assetCatalog.modelDescriptors, assetCatalog.animations,
                  assetCatalog.collisions, assetCatalog.prefabs, assetCatalog.textures,
@@ -248,6 +278,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
         } else {
             LOGI("ETS1 data not mounted yet: %s (%s)", archivePath.c_str(), archiveError.c_str());
             ets1::appendGameLog(storagePaths, "WARNING: base.scs not mounted: " + archiveError);
+            ets1::setStartupProgress(0.82f, false);
         }
         const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
         const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
@@ -257,6 +288,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
                       ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
                       device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
         ets1::appendGameLog(storagePaths, startupSummary);
+        ets1::setStartupProgress(1.0f, true);
         LOGI("Preset=%s scale=%d%% RAM=%dMB GPU=%s GL=%s",
              ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
              device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
