@@ -50,6 +50,8 @@ android {
         }
     }
 
+}
+
 // Give both installable variants clear, branded APK filenames.
 android.applicationVariants.all { variant ->
     variant.outputs.all {
