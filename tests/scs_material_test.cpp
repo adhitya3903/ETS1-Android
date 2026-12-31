@@ -22,7 +22,7 @@ int main() {
     std::string error;
     if (!ets1::parsePmdMaterialReferences(pmd, refs, &error) ||
         refs.version != 4 || refs.materials.size() != 2) {
-        std::cerr << "PMD test failed: " << error << '\\n';
+        std::cerr << "PMD test failed: " << error << '\n';
         return 1;
     }
 
@@ -34,14 +34,14 @@ int main() {
 
     std::string parsed;
     if (!ets1::parseTobjTexturePath(tobj, parsed, &error) || parsed != texture) {
-        std::cerr << "TOBJ test failed: " << error << '\\n';
+        std::cerr << "TOBJ test failed: " << error << '\n';
         return 1;
     }
     put32(tobj, 44, 0xffffffffu);
     if (ets1::parseTobjTexturePath(tobj, parsed, nullptr)) {
-        std::cerr << "TOBJ bounds test failed\\n";
+        std::cerr << "TOBJ bounds test failed\n";
         return 1;
     }
-    std::cout << "PMD material-reference and TOBJ texture-path tests passed\\n";
+    std::cout << "PMD material-reference and TOBJ texture-path tests passed\n";
     return 0;
 }
