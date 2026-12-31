@@ -27,6 +27,7 @@ size_t selectedSaveSlot=0;
 size_t savePage=0;
 bool deleteSaveRequested=false;
 bool loadSaveRequested=false;
+bool newProfileRequested=false;
 float startupProgress=0.0f;
 bool startupFinished=false;
 std::string selectedAssetPath;
@@ -663,7 +664,7 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(lobbyPage==4||lobbyPage==5){
-      if(uy>=334&&uy<=372&&ux>=260&&ux<=390){if(lobbyPage==4)quitRequested=true;else lobbyPage=0;return;}
+      if(uy>=334&&uy<=372&&ux>=260&&ux<=390){if(lobbyPage==4)quitRequested=true;else {newProfileRequested=true;lobbyPage=0;}return;}
       if(uy>=334&&uy<=372&&ux>=680&&ux<=765)lobbyPage=0;
       return;
     }
@@ -727,6 +728,7 @@ std::string takeSelectedAssetPath() {
 void setStartupProgress(float progress, bool finished) { startupProgress=std::max(0.0f,std::min(1.0f,progress)); startupFinished=finished; }
 bool consumeDeleteSaveRequest(){const bool v=deleteSaveRequested;deleteSaveRequested=false;return v;}
 bool consumeLoadSaveRequest(){const bool v=loadSaveRequested;loadSaveRequested=false;return v;}
+bool consumeNewProfileRequest(){const bool v=newProfileRequested;newProfileRequested=false;return v;}
 size_t selectedSaveGameIndex(){return selectedSaveSlot;}
 void removeSaveGameSlot(size_t index){if(index<saveGameSlots.size()){saveGameSlots.erase(saveGameSlots.begin()+static_cast<std::ptrdiff_t>(index));if(selectedSaveSlot>=saveGameSlots.size())selectedSaveSlot=saveGameSlots.empty()?0:saveGameSlots.size()-1;}}
 void setSaveGameSlots(const std::vector<std::string>& slots) {
