@@ -1,0 +1,175 @@
+#include "scs_model.h"
+#include "scs_archive.h"
+#include <algorithm>
+#include <cstring>
+#include <limits>
+
+namespace ets1 {
+namespace {
+uint32_t u32(const std::vector<uint8_t>& b, size_t p) {
+    return static_cast<uint32_t>(b[p]) |
+        (static_cast<uint32_t>(b[p+1])<<8) |
+        (static_cast<uint32_t>(b[p+2])<<16) |
+        (static_cast<uint32_t>(b[p+3])<<24);
+}
+int32_t i32(const std::vector<uint8_t>& b, size_t p) {
+    return static_cast<int32_t>(u32(b,p));
+}
+uint16_t u16(const std::vector<uint8_t>& b, size_t p) {
+    return static_cast<uint16_t>(b[p] | (static_cast<uint16_t>(b[p+1])<<8));
+}
+float f32(const std::vector<uint8_t>& b, size_t p) {
+    const uint32_t bits=u32(b,p); float value=0; std::memcpy(&value,&bits,sizeof(value)); return value;
+}
+bool range(size_t offset, size_t bytes, size_t begin, size_t poolSize, size_t fileSize) {
+    const uint64_t end=static_cast<uint64_t>(offset)+bytes;
+    const uint64_t poolEnd=static_cast<uint64_t>(begin)+poolSize;
+    return offset>=begin && end<=poolEnd && poolEnd<=fileSize;
+}
+void fail(std::string* error,const char* message){if(error)*error=message;}
+
+bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
+                 bool v14, size_t vertexPool, size_t vertexPoolSize,
+                 size_t indexPool, size_t indexPoolSize,
+                 size_t geometryPool, size_t geometryPoolSize,
+                 size_t uvPool, size_t uvPoolSize,
+                 size_t trianglePool, size_t trianglePoolSize,
+                 StaticMesh& mesh, std::string* error) {
+    const int32_t edges=i32(b,piece);
+    const int32_t verts=i32(b,piece+4);
+    if(edges<3 || edges%3!=0 || verts<3 || verts>1000000) return true;
+    const int32_t uvWidth=i32(b,piece+(v14?12:12));
+    const int32_t pos=i32(b,piece+(v14?64:64));
+    const int32_t normal=i32(b,piece+(v14?68:68));
+    const int32_t uv=i32(b,piece+(v14?72:72));
+    const int32_t color=i32(b,piece+(v14?76:76));
+    const int32_t factor=i32(b,piece+(v14?80:80));
+    const int32_t tangent=i32(b,piece+(v14?84:84));
+    const int32_t indices=v14?i32(b,piece+88):i32(b,piece+88);
+    const int32_t boneIndex=v14?i32(b,piece+92):i32(b,piece+92);
+    const int32_t boneWeight=v14?i32(b,piece+96):i32(b,piece+96);
+    const int32_t boneCount=v14?0:i32(b,piece+16);
+    if(pos<0 || boneIndex!=-1 || boneWeight!=-1 || boneCount>0) return true;
+
+    size_t stride=0;
+    if(pos!=-1) stride+=12;
+    if(normal!=-1) stride+=12;
+    if(tangent!=-1) stride+=16;
+    if(uv!=-1 && uvWidth>0 && uvWidth<=8) stride+=static_cast<size_t>(uvWidth)*8;
+    if(color!=-1) stride+=4;
+    if(factor!=-1) stride+=4;
+    if(stride==0 || stride>256) return true;
+    const size_t vertexBytes=stride*static_cast<size_t>(verts);
+    const size_t oldVertexCount=mesh.positions.size()/3;
+    if(oldVertexCount+static_cast<size_t>(verts)>1000000) {fail(error,"PMG vertex count exceeds safety limit");return false;}
+
+    const size_t vPool=v14?vertexPool:geometryPool;
+    const size_t vSize=v14?vertexPoolSize:geometryPoolSize;
+    if(!range(static_cast<size_t>(pos),vertexBytes,vPool,vSize,b.size()) ||
+       (normal!=-1&&!range(static_cast<size_t>(normal),vertexBytes,vPool,vSize,b.size())) ||
+       (tangent!=-1&&!range(static_cast<size_t>(tangent),vertexBytes,vPool,vSize,b.size())) ||
+       (color!=-1&&!range(static_cast<size_t>(color),vertexBytes,vPool,vSize,b.size())) ||
+       (factor!=-1&&!range(static_cast<size_t>(factor),vertexBytes,vPool,vSize,b.size()))) {
+        fail(error,"PMG vertex stream points outside its data pool");return false;
+    }
+    if(uv!=-1) {
+        const size_t uvBegin=v14?vertexPool:uvPool;
+        const size_t uvSize=v14?vertexPoolSize:uvPoolSize;
+        if(!range(static_cast<size_t>(uv),vertexBytes,uvBegin,uvSize,b.size())) {
+            fail(error,"PMG texture-coordinate stream points outside its data pool");return false;
+        }
+    }
+    const size_t triangleCount=static_cast<size_t>(edges/3);
+    const size_t indexBytes=triangleCount*6;
+    const size_t iPool=v14?indexPool:trianglePool;
+    const size_t iSize=v14?indexPoolSize:trianglePoolSize;
+    if(indices<0 || !range(static_cast<size_t>(indices),indexBytes,iPool,iSize,b.size())) {
+        fail(error,"PMG triangle indices point outside their data pool");return false;
+    }
+
+    mesh.positions.reserve(mesh.positions.size()+static_cast<size_t>(verts)*3);
+    mesh.normals.reserve(mesh.normals.size()+static_cast<size_t>(verts)*3);
+    mesh.texcoords.reserve(mesh.texcoords.size()+static_cast<size_t>(verts)*2);
+    for(int32_t n=0;n<verts;n++) {
+        const size_t at=static_cast<size_t>(pos)+stride*static_cast<size_t>(n);
+        for(size_t k=0;k<3;k++) mesh.positions.push_back(f32(b,at+k*4));
+        if(normal!=-1) {
+            const size_t na=static_cast<size_t>(normal)+stride*static_cast<size_t>(n);
+            for(size_t k=0;k<3;k++) mesh.normals.push_back(f32(b,na+k*4));
+        } else mesh.normals.insert(mesh.normals.end(),{0.f,1.f,0.f});
+        if(uv!=-1 && uvWidth>0) {
+            const size_t ua=static_cast<size_t>(uv)+stride*static_cast<size_t>(n);
+            mesh.texcoords.push_back(f32(b,ua));
+            mesh.texcoords.push_back(f32(b,ua+4));
+        } else mesh.texcoords.insert(mesh.texcoords.end(),{0.f,0.f});
+    }
+    for(size_t n=0;n<triangleCount;n++) {
+        const size_t at=static_cast<size_t>(indices)+n*6;
+        for(size_t k=0;k<3;k++) {
+            const uint16_t index=u16(b,at+k*2);
+            if(index>=static_cast<uint32_t>(verts)) {fail(error,"PMG contains an out-of-range triangle index");return false;}
+            mesh.indices.push_back(static_cast<uint16_t>(oldVertexCount+index));
+        }
+    }
+    return true;
+}
+} // namespace
+
+bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
+                       StaticMesh& mesh,std::string* error) {
+    mesh.clear();
+    std::vector<uint8_t> b;
+    if(!archive.readFile(path,b,error)) return false;
+    if(b.size()<4) {fail(error,"PMG file is too small");return false;}
+    const uint32_t version=u32(b,0);
+    if(version==0x506d6714u) {
+        if(b.size()<104) {fail(error,"PMG 0x14 header is truncated");return false;}
+        const int32_t pieces=i32(b,4);
+        const int32_t pieceOffset=i32(b,76);
+        const int32_t vertexOffset=i32(b,88);
+        const int32_t vertexSize=i32(b,92);
+        const int32_t indexOffset=i32(b,96);
+        const int32_t indexSize=i32(b,100);
+        if(pieces<0||pieces>10000||pieceOffset<104||vertexOffset<0||vertexSize<0||
+           indexOffset<0||indexSize<0||
+           !range(static_cast<size_t>(pieceOffset),static_cast<size_t>(pieces)*100,0,b.size(),b.size())||
+           !range(static_cast<size_t>(vertexOffset),static_cast<size_t>(vertexSize),0,b.size(),b.size())||
+           !range(static_cast<size_t>(indexOffset),static_cast<size_t>(indexSize),0,b.size(),b.size())) {
+            fail(error,"PMG 0x14 header contains invalid offsets or counts");return false;
+        }
+        for(int32_t i=0;i<pieces;i++) {
+            if(!appendPiece(b,static_cast<size_t>(pieceOffset)+static_cast<size_t>(i)*100,true,
+                static_cast<size_t>(vertexOffset),static_cast<size_t>(vertexSize),
+                static_cast<size_t>(indexOffset),static_cast<size_t>(indexSize),
+                0,0,0,0,0,0,mesh,error)) return false;
+        }
+    } else if(version==0x506d6713u) {
+        if(b.size()<116) {fail(error,"PMG 0x13 header is truncated");return false;}
+        const int32_t pieces=i32(b,4), pieceOffset=i32(b,72);
+        const int32_t geometryOffset=i32(b,92), geometrySize=i32(b,96);
+        const int32_t uvOffset=i32(b,100), uvSize=i32(b,104);
+        const int32_t triangleOffset=i32(b,108), triangleSize=i32(b,112);
+        if(pieces<0||pieces>10000||pieceOffset<116||geometryOffset<0||geometrySize<0||
+           uvOffset<0||uvSize<0||triangleOffset<0||triangleSize<0||
+           !range(static_cast<size_t>(pieceOffset),static_cast<size_t>(pieces)*104,0,b.size(),b.size())||
+           !range(static_cast<size_t>(geometryOffset),static_cast<size_t>(geometrySize),0,b.size(),b.size())||
+           !range(static_cast<size_t>(uvOffset),static_cast<size_t>(uvSize),0,b.size(),b.size())||
+           !range(static_cast<size_t>(triangleOffset),static_cast<size_t>(triangleSize),0,b.size(),b.size())) {
+            fail(error,"PMG 0x13 header contains invalid offsets or counts");return false;
+        }
+        for(int32_t i=0;i<pieces;i++) {
+            if(!appendPiece(b,static_cast<size_t>(pieceOffset)+static_cast<size_t>(i)*104,false,
+                0,0,0,0,static_cast<size_t>(geometryOffset),static_cast<size_t>(geometrySize),
+                static_cast<size_t>(uvOffset),static_cast<size_t>(uvSize),
+                static_cast<size_t>(triangleOffset),static_cast<size_t>(triangleSize),mesh,error)) return false;
+        }
+    } else {
+        fail(error,"Unsupported PMG version (expected 0x13 or 0x14)");
+        return false;
+    }
+    if(mesh.positions.empty()||mesh.indices.empty()) {
+        mesh.clear();fail(error,"PMG contains no supported unskinned triangle pieces");return false;
+    }
+    return true;
+}
+} // namespace ets1
