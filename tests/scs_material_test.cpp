@@ -1,0 +1,17 @@
+#include "scs_material.h"
+#include <iostream>
+#include <string>
+#include <vector>
+static void put32(std::vector<uint8_t>& b,size_t p,uint32_t v){for(int i=0;i<4;i++)b[p+i]=uint8_t(v>>(i*8));}
+int main(){
+ std::vector<uint8_t> pmd(128,0);put32(pmd,0,4);
+ const std::string a="/automat/a2/e7ac1b.mat",b="/automat/95/844d7d.mat";size_t p=60;
+ for(char c:a)pmd[p++]=uint8_t(c);pmd[p++]=0;for(char c:b)pmd[p++]=uint8_t(c);pmd[p++]=0;
+ ets1::PmdMaterialReferences refs;std::string error;
+ if(!ets1::parsePmdMaterialReferences(pmd,refs,&error)||refs.version!=4||refs.materials.size()!=2){std::cerr<<"PMD test failed: "<<error<<'\n';return 1;}
+ const std::string texture="/vehicle/truck/scania_rcab/color.dds";std::vector<uint8_t> tobj(48+texture.size(),0);
+ put32(tobj,0,0x70B10A01u);put32(tobj,44,uint32_t(texture.size()));for(size_t i=0;i<texture.size();i++)tobj[48+i]=uint8_t(texture[i]);
+ std::string parsed;if(!ets1::parseTobjTexturePath(tobj,parsed,&error)||parsed!=texture){std::cerr<<"TOBJ test failed: "<<error<<'\n';return 1;}
+ put32(tobj,44,0xffffffffu);if(ets1::parseTobjTexturePath(tobj,parsed,nullptr)){std::cerr<<"TOBJ bounds test failed\n";return 1;}
+ std::cout<<"PMD material-reference and TOBJ texture-path tests passed\n";return 0;
+}

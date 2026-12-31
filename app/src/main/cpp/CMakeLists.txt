@@ -16,6 +16,7 @@ add_library(ets1 SHARED
     graphics_settings.cpp
     scs_archive.cpp
     scs_model.cpp
+    scs_material.cpp
     scs_asset_catalog.cpp
     dds_texture.cpp
     dds_decode.cpp
