@@ -109,7 +109,7 @@ bool initRenderer(AAssetManager* assetManager){
  glDeleteShader(v); glDeleteShader(f);
  if(previewProgram){previewPosition=glGetAttribLocation(previewProgram,"aPos");previewUv=glGetAttribLocation(previewProgram,"aUv");previewSampler=glGetUniformLocation(previewProgram,"uTex");}
  glClearColor(.12f,.15f,.17f,1); initTextRenderer();
- hachirokuSplashTexture=loadPngAssetTexture(assetManager,"hachiroku_splash.png.b64");
+ hachirokuSplashTexture=loadImageAssetTexture(assetManager,"hachiroku_splash.png.b64");
  if(!hachirokuSplashTexture) __android_log_print(ANDROID_LOG_ERROR,"ETS1Splash","Hachiroku splash texture unavailable; using fallback");
  return glGetError()==GL_NO_ERROR;
 }
