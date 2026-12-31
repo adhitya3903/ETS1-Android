@@ -32,6 +32,24 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
+static std::string normalizedAssetPath(std::string path) {
+    std::string result;
+    result.reserve(path.size());
+    bool previousSlash = false;
+    for (unsigned char ch : path) {
+        if (ch == '\\\\' || ch == '/') {
+            if (!previousSlash && !result.empty()) result.push_back('/');
+            previousSlash = true;
+        } else {
+            result.push_back(static_cast<char>(std::tolower(ch)));
+            previousSlash = false;
+        }
+    }
+    while (!result.empty() && result.front() == '/') result.erase(result.begin());
+    while (!result.empty() && result.back() == '/') result.pop_back();
+    return result;
+}
+
 static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLSurface surface = EGL_NO_SURFACE;
 static EGLContext context = EGL_NO_CONTEXT;
@@ -339,24 +357,23 @@ static void loadGameData(std::string filesPath) {
             // binary PMD/MAT layouts; it records real archive paths for the next parser stage.
             if (hasLobbyMesh) {
                 const size_t slash=lobbyModelPath.find_last_of("/\\\\");
-                const std::string modelDir=slash==std::string::npos?std::string():lobbyModelPath.substr(0,slash+1);
+                const std::string modelDir=slash==std::string::npos?std::string():normalizedAssetPath(lobbyModelPath.substr(0,slash+1))+"/";
                 const size_t dot=lobbyModelPath.find_last_of('.');
                 std::string modelStem=dot==std::string::npos?lobbyModelPath:lobbyModelPath.substr(0,dot);
                 std::transform(modelStem.begin(),modelStem.end(),modelStem.begin(),
                     [](unsigned char c){return static_cast<char>(std::tolower(c));});
                 size_t companionCount=0, exactStemCount=0;
                 for (const auto& entry:gameArchive.entries()) {
-                    if (entry.name.size()<=modelDir.size() ||
-                        entry.name.compare(0,modelDir.size(),modelDir)!=0) continue;
+                    const std::string normalizedEntry=normalizedAssetPath(entry.name);
+                    if (normalizedEntry.size()<=modelDir.size() ||
+                        normalizedEntry.compare(0,modelDir.size(),modelDir)!=0) continue;
                     const size_t entryDot=entry.name.find_last_of('.');
                     if (entryDot==std::string::npos) continue;
                     std::string ext=entry.name.substr(entryDot);
                     std::transform(ext.begin(),ext.end(),ext.begin(),
                         [](unsigned char c){return static_cast<char>(std::tolower(c));});
                     if(ext!=".pmd"&&ext!=".mat"&&ext!=".tobj"&&ext!=".dds") continue;
-                    std::string stem=entry.name.substr(0,entryDot);
-                    std::transform(stem.begin(),stem.end(),stem.begin(),
-                        [](unsigned char c){return static_cast<char>(std::tolower(c));});
+                    std::string stem=normalizedAssetPath(entry.name.substr(0,entryDot));
                     const bool exact=stem==modelStem;
                     if(exact) ++exactStemCount;
                     if(companionCount<32) {
@@ -372,8 +389,9 @@ static void loadGameData(std::string filesPath) {
                 // supported parser variants; do not attach an unrelated archive texture.
                 std::vector<std::string> pmdCandidates;
                 for (const auto& entry : gameArchive.entries()) {
-                    if (entry.name.size() <= modelDir.size() ||
-                        entry.name.compare(0, modelDir.size(), modelDir) != 0) continue;
+                    const std::string normalizedEntry=normalizedAssetPath(entry.name);
+                    if (normalizedEntry.size() <= modelDir.size() ||
+                        normalizedEntry.compare(0, modelDir.size(), modelDir) != 0) continue;
                     const size_t extPos = entry.name.find_last_of('.');
                     if (extPos == std::string::npos) continue;
                     std::string ext = entry.name.substr(extPos);
@@ -384,9 +402,7 @@ static void loadGameData(std::string filesPath) {
                 auto pathStem = [](const std::string& path) {
                     const size_t d = path.find_last_of('.');
                     std::string value = d == std::string::npos ? path : path.substr(0, d);
-                    std::transform(value.begin(), value.end(), value.begin(),
-                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                    return value;
+                    return normalizedAssetPath(value);
                 };
                 std::sort(pmdCandidates.begin(), pmdCandidates.end(),
                     [&](const std::string& left, const std::string& right) {
