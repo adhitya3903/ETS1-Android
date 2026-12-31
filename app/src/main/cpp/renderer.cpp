@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "scs_asset_catalog.h"
+#include "font_renderer.h"
 
 namespace ets1 {
 namespace {
@@ -58,6 +59,7 @@ void glyph(char c,float x,float y,float scale,float r,float g,float b) {
       if(font[idx][row]&(1<<(4-col))) rect(x+col*scale,y+row*scale,scale,scale,r,g,b);
 }
 void label(const char* s,float x,float y,float scale,float r=.96f,float g=.96f,float b=.96f){
+    if(textRendererReady()){ drawText(s,x,y,scale,r,g,b); return; }
     for(;*s;s++,x+=6*scale) glyph(*s,x,y,scale,r,g,b);
 }
 void dropdown(float x,float y,float w,const char* value) {
@@ -78,7 +80,7 @@ bool initRenderer(){
  if(vok==GL_TRUE && fok==GL_TRUE){ previewProgram=glCreateProgram(); glAttachShader(previewProgram,v); glAttachShader(previewProgram,f); glLinkProgram(previewProgram); GLint ok=GL_FALSE; glGetProgramiv(previewProgram,GL_LINK_STATUS,&ok); if(ok!=GL_TRUE){glDeleteProgram(previewProgram);previewProgram=0;} }
  glDeleteShader(v); glDeleteShader(f);
  if(previewProgram){previewPosition=glGetAttribLocation(previewProgram,"aPos");previewUv=glGetAttribLocation(previewProgram,"aUv");previewSampler=glGetUniformLocation(previewProgram,"uTex");}
- glClearColor(.12f,.15f,.17f,1); return glGetError()==GL_NO_ERROR;
+ glClearColor(.12f,.15f,.17f,1); initTextRenderer(); return glGetError()==GL_NO_ERROR;
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
 void drawTexturePreview(){
@@ -313,5 +315,5 @@ void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCata
     if (pageCount == 0) browserPage = 0;
     else if (browserPage >= pageCount) browserPage = pageCount - 1;
 }
-void shutdownRenderer(){if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
+void shutdownRenderer(){shutdownTextRenderer();if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
 }
