@@ -272,6 +272,25 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       }
       return;
     }
+    if (lobbyPage == 6) {
+      // Asset Browser navigation: BACK, PREV and NEXT controls.
+      if (uy >= 530 && uy <= 570) {
+        if (ux >= 55 && ux <= 165) {
+          lobbyPage = 0;
+          return;
+        }
+        if (ux >= 185 && ux <= 295) {
+          if (browserPage > 0) --browserPage;
+          return;
+        }
+        if (ux >= 310 && ux <= 420) {
+          const size_t pageCount = (browserAssets.size() + 8) / 9;
+          if (browserPage + 1 < pageCount) ++browserPage;
+          return;
+        }
+      }
+      return;
+    }
     if(lobbyPage==2 || lobbyPage==3){if(uy>420 || uy<80)lobbyPage=0;return;}
     if(lobbyPage==4 || lobbyPage==5){if(uy>285){lobbyPage=0;}return;}
     if(lobbyPage==1 && uy>=530 && ux<150){lobbyPage=0;return;}
@@ -290,6 +309,9 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog) {
     browserAssets = assets;
     browserCatalog = catalog;
+    const size_t pageCount = (browserAssets.size() + 8) / 9;
+    if (pageCount == 0) browserPage = 0;
+    else if (browserPage >= pageCount) browserPage = pageCount - 1;
 }
 void shutdownRenderer(){if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
 }
