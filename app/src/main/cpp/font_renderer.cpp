@@ -78,7 +78,7 @@ bool textRendererReady(){return ready;}
 void drawText(const char* text,float x,float y,float scale,float r,float g,float b){
  if(!ready||!text)return;
  float penX=0.0f;
- const float fontScale=(7.0f*scale)/(float)kFontPx;
+ const float fontScale=(9.0f*scale)/(float)kFontPx;
  glUseProgram(program);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,atlas);
  glUniform1i(glGetUniformLocation(program,"uTex"),0);
  glUniform2f(screenLoc,1024.0f,600.0f);glUniform3f(colorLoc,r,g,b);
@@ -90,7 +90,7 @@ void drawText(const char* text,float x,float y,float scale,float r,float g,float
   stbtt_aligned_quad q{};float yy=0.0f;
   stbtt_GetPackedQuad(chars,kAtlasW,kAtlasH,c-kFirst,&penX,&yy,&q,1);
   const float x0=x+q.x0*fontScale, x1=x+q.x1*fontScale;
-  const float y0=y+7.0f*scale+q.y0*fontScale, y1=y+7.0f*scale+q.y1*fontScale;
+  const float y0=y+9.0f*scale+q.y0*fontScale, y1=y+9.0f*scale+q.y1*fontScale;
   const GLfloat glyph[]={x0,y1,q.s0,q.t1,x1,y1,q.s1,q.t1,x0,y0,q.s0,q.t0,x0,y0,q.s0,q.t0,x1,y1,q.s1,q.t1,x1,y0,q.s1,q.t0};
   vertices.insert(vertices.end(),glyph,glyph+24);
  }
@@ -110,7 +110,7 @@ float textWidth(const char* text,float scale){
   int c=*p; if(c<kFirst||c>=kFirst+kCount)c='?';
   w+=chars[c-kFirst].xadvance;
  }
- return w*(7.0f*scale)/(float)kFontPx;
+ return w*(9.0f*scale)/(float)kFontPx;
 }
 void shutdownTextRenderer(){
  if(atlas){glDeleteTextures(1,&atlas);atlas=0;}
