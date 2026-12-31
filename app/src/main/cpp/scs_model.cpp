@@ -2,6 +2,7 @@
 #include "scs_archive.h"
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #include <limits>
 
 namespace ets1 {
