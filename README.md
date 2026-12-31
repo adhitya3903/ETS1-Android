@@ -1,4 +1,4 @@
-# Euro Truck Simulator — Android Native Port
+# Euro Haul Simulator — Android Native Port
 
 An experimental native Android port/reimplementation project targeting the data formats used by **Euro Truck Simulator 1.3**. The project is not a port of the original Windows executable: it is a new Android runtime being built incrementally.
 
