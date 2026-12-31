@@ -21,6 +21,7 @@ void loadUiPrefs(const std::string& path);
 void setStartupProgress(float progress, bool finished);
 bool consumeDeleteSaveRequest();
 bool consumeLoadSaveRequest();
+bool consumeNewProfileRequest();
 size_t selectedSaveGameIndex();
 void removeSaveGameSlot(size_t index);
 std::string takeSelectedAssetPath();
