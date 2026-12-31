@@ -35,13 +35,22 @@ bool writeAtomic(const std::string& path, const std::string& data) {
     size_t done = 0;
     while (done < data.size()) {
         const ssize_t n = write(fd, data.data() + done, data.size() - done);
-        if (n <= 0) { close(fd); unlink(temp.c_str()); return false; }
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            close(fd);
+            unlink(temp.c_str());
+            return false;
+        }
         done += static_cast<size_t>(n);
     }
-    const bool ok = fsync(fd) == 0 && close(fd) == 0 &&
-                    rename(temp.c_str(), path.c_str()) == 0;
-    if (!ok) unlink(temp.c_str());
-    return ok;
+
+    // Always close the descriptor, even when fsync fails. Keep the previous
+    // save intact unless the complete temporary file is durable and renamed.
+    const bool synced = fsync(fd) == 0;
+    const bool closed = close(fd) == 0;
+    const bool renamed = synced && closed && rename(temp.c_str(), path.c_str()) == 0;
+    if (!renamed) unlink(temp.c_str());
+    return renamed;
 }
 std::string cleanName(const std::string& name) {
     std::string out;
