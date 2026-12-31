@@ -11,6 +11,7 @@ target_include_directories(app-glue PUBLIC
 add_library(ets1 SHARED
     main.cpp
     renderer.cpp
+    font_renderer.cpp
     graphics_settings.cpp
     scs_archive.cpp
     scs_asset_catalog.cpp
