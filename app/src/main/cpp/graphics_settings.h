@@ -13,6 +13,10 @@ struct GraphicsSettings {
     int shadowQuality = 1;  // 0=off, 1=low, 2=medium, 3=high
     int antiAliasing = 0;   // GLES2 renderer currently supports 0; future renderer levels reserved
     bool vsync = true;
+    int masterVolume = 100;
+    int musicVolume = 80;
+    int effectsVolume = 100;
+    int engineVolume = 100;
 };
 
 struct DeviceCapabilities {
