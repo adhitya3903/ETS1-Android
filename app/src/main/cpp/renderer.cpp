@@ -20,6 +20,10 @@ int lobbyPage=0; // 0 lobby, 1 options, 2 load-game panel, 3 credits, 4 confirma
 std::vector<std::string> browserAssets;
 std::vector<std::string> saveGameSlots;
 size_t selectedSaveSlot=0;
+bool deleteSaveRequested=false;
+bool loadSaveRequested=false;
+float startupProgress=0.0f;
+bool startupFinished=false;
 std::string selectedAssetPath;
 AssetCatalog browserCatalog;
 size_t browserPage=0;
@@ -132,7 +136,7 @@ void drawFrame(const GraphicsSettings& s) {
     frameStats.frame(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(frameNow.time_since_epoch()).count()));
     const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - launchTime).count();
     // Phase 1: Hachiroku port splash. Phase 2: ETS1-style loading screen.
-    if (elapsed < 2.8f) {
+    if (!startupFinished) {
         glClearColor(.025f,.045f,.065f,1); glClear(GL_COLOR_BUFFER_BIT);
         if (hachirokuSplashTexture && previewProgram && previewPosition>=0 && previewUv>=0 && previewSampler>=0) {
             const GLfloat vertices[]={-1.f,-1.f,0.f,1.f, 1.f,-1.f,1.f,1.f, -1.f,1.f,0.f,0.f, 1.f,1.f,1.f,0.f};
@@ -150,9 +154,9 @@ void drawFrame(const GraphicsSettings& s) {
         }
         return;
     }
-    if (elapsed < 6.4f) {
-        const float loadingTime = elapsed - 2.8f;
-        const float progress = std::min(1.0f, loadingTime / 3.6f);
+    if (!startupFinished) {
+        const float progress = std::max(0.0f, std::min(1.0f, startupProgress));
+        const float loadingTime = progress * 3.6f;
         const int dots = (static_cast<int>(loadingTime * 2.0f) % 3) + 1;
         glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
         label("EURO TRUCK",374,194,3.0f,1.0f,.61f,.02f);
@@ -266,7 +270,9 @@ void drawFrame(const GraphicsSettings& s) {
         }
         label("SAVE FILES DETECTED - LOAD PARSER NOT CONNECTED",330,410,0.82f,.58f,.38f,.18f);
       }
-      label("CLOSE",315,445,1.3f,.35f,.35f,.35f);
+      rect(315,430,105,32,.28f,.28f,.29f); label("LOAD",345,440,1.1f);
+      rect(435,430,105,32,.48f,.20f,.18f); label("DELETE",450,440,1.0f);
+      rect(555,430,105,32,.28f,.28f,.29f); label("CLOSE",575,440,1.0f);
         drawPerformanceHud();
         return;
     }
@@ -277,6 +283,15 @@ void drawFrame(const GraphicsSettings& s) {
       label("BACK",60,540,1.4f,.35f,.35f,.35f);
         drawPerformanceHud();
         return;
+    }
+    if (lobbyPage == 7) {
+      rect(0,0,1024,600,.08f,.09f,.10f,.55f);
+      rect(270,190,484,220,.94f,.94f,.93f);
+      label("DELETE SAVE GAME?",390,225,1.6f,.72f,.18f,.12f);
+      if(selectedSaveSlot<saveGameSlots.size()) label(saveGameSlots[selectedSaveSlot].c_str(),330,275,1.0f,.25f,.25f,.25f);
+      rect(315,330,150,42,.55f,.18f,.15f); label("DELETE",360,345,1.2f);
+      rect(555,330,150,42,.28f,.28f,.29f); label("CANCEL",590,345,1.2f);
+      drawPerformanceHud(); return;
     }
     if (lobbyPage == 4 || lobbyPage == 5) {
       // ETS1-style modal confirmation over the showroom lobby.
@@ -392,6 +407,9 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(lobbyPage==2){
+      if(uy>=430&&uy<=470&&ux>=315&&ux<=420&&!saveGameSlots.empty()){loadSaveRequested=true;return;}
+      if(uy>=430&&uy<=470&&ux>=435&&ux<=540&&!saveGameSlots.empty()){lobbyPage=7;return;}
+      if(uy>=430&&uy<=470&&ux>=555&&ux<=660){lobbyPage=0;return;}
       if(uy>=175&&uy<405&&!saveGameSlots.empty()){
         const size_t row=static_cast<size_t>((uy-175)/32);
         if(row<saveGameSlots.size()&&row<7)selectedSaveSlot=row;
@@ -401,6 +419,11 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(lobbyPage==3){if(uy>420||uy<80)lobbyPage=0;return;}
+    if(lobbyPage==7){
+      if(uy>=320&&uy<=385&&ux>=300&&ux<=480){deleteSaveRequested=true;lobbyPage=2;return;}
+      if(uy>=320&&uy<=385&&ux>=540&&ux<=720){lobbyPage=2;return;}
+      return;
+    }
     if(lobbyPage==4){
       if(uy>=380&&uy<=440&&ux>=280&&ux<=470){quitRequested=true;return;}
       if(uy>=380&&uy<=440&&ux>=550&&ux<=750){lobbyPage=0;return;}
@@ -445,6 +468,11 @@ std::string takeSelectedAssetPath() {
     selectedAssetPath.clear();
     return path;
 }
+void setStartupProgress(float progress, bool finished) { startupProgress=std::max(0.0f,std::min(1.0f,progress)); startupFinished=finished; }
+bool consumeDeleteSaveRequest(){const bool v=deleteSaveRequested;deleteSaveRequested=false;return v;}
+bool consumeLoadSaveRequest(){const bool v=loadSaveRequested;loadSaveRequested=false;return v;}
+size_t selectedSaveGameIndex(){return selectedSaveSlot;}
+void removeSaveGameSlot(size_t index){if(index<saveGameSlots.size()){saveGameSlots.erase(saveGameSlots.begin()+static_cast<std::ptrdiff_t>(index));if(selectedSaveSlot>=saveGameSlots.size())selectedSaveSlot=saveGameSlots.empty()?0:saveGameSlots.size()-1;}}
 void setSaveGameSlots(const std::vector<std::string>& slots) {
     saveGameSlots = slots;
     selectedSaveSlot = 0;
