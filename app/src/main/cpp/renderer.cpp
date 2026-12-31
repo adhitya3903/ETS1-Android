@@ -35,7 +35,7 @@ GLuint previewTexture=0;
 GLuint hachirokuSplashTexture=0;
 GLuint previewProgram=0;
 GLint previewPosition=-1, previewUv=-1, previewSampler=-1;
-int dropdownRow=-1;
+
 float brightness=0.72f;
 auto launchTime = std::chrono::steady_clock::now();
 FrameStats frameStats;
