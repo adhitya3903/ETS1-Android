@@ -1,0 +1,176 @@
+#include "audio_player.h"
+
+#include "scs_archive.h"
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <vector>
+
+namespace ets1 {
+namespace {
+JavaVM* gVm = nullptr;
+jobject gPlayer = nullptr;
+bool gPrepared = false;
+bool gEnabled = true;
+int gVolume = 80;
+
+void setError(std::string* error, const char* message) {
+    if (error) *error = message;
+}
+
+class EnvScope {
+public:
+    explicit EnvScope(JavaVM* vm) : vm_(vm) {
+        if (!vm_) return;
+        const jint state = vm_->GetEnv(reinterpret_cast<void**>(&env_), JNI_VERSION_1_6);
+        if (state == JNI_EDETACHED && vm_->AttachCurrentThread(&env_, nullptr) == JNI_OK)
+            attached_ = true;
+        else if (state != JNI_OK) env_ = nullptr;
+    }
+    ~EnvScope() { if (attached_ && vm_) vm_->DetachCurrentThread(); }
+    JNIEnv* get() const { return env_; }
+private:
+    JavaVM* vm_ = nullptr;
+    JNIEnv* env_ = nullptr;
+    bool attached_ = false;
+};
+
+bool clearException(JNIEnv* env, std::string* error, const char* message) {
+    if (!env->ExceptionCheck()) return false;
+    env->ExceptionDescribe();
+    env->ExceptionClear();
+    setError(error, message);
+    return true;
+}
+
+void releasePlayer(JNIEnv* env) {
+    if (!gPlayer) { gPrepared = false; return; }
+    jclass cls = env->GetObjectClass(gPlayer);
+    if (cls) {
+        jmethodID stop = env->GetMethodID(cls, "stop", "()V");
+        if (stop) env->CallVoidMethod(gPlayer, stop);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        jmethodID release = env->GetMethodID(cls, "release", "()V");
+        if (release) env->CallVoidMethod(gPlayer, release);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(cls);
+    }
+    env->DeleteGlobalRef(gPlayer);
+    gPlayer = nullptr;
+    gPrepared = false;
+}
+
+void applySettings(JNIEnv* env) {
+    if (!gPlayer || !gPrepared) return;
+    jclass cls = env->GetObjectClass(gPlayer);
+    if (!cls) return;
+    jmethodID setVolume = env->GetMethodID(cls, "setVolume", "(FF)V");
+    if (setVolume) {
+        const float volume = gEnabled ? static_cast<float>(gVolume) / 100.0f : 0.0f;
+        env->CallVoidMethod(gPlayer, setVolume, volume, volume);
+    }
+    jmethodID isPlaying = env->GetMethodID(cls, "isPlaying", "()Z");
+    jmethodID start = env->GetMethodID(cls, "start", "()V");
+    jmethodID pause = env->GetMethodID(cls, "pause", "()V");
+    if (isPlaying && start && pause) {
+        const bool playing = env->CallBooleanMethod(gPlayer, isPlaying) == JNI_TRUE;
+        if (gEnabled && !playing) env->CallVoidMethod(gPlayer, start);
+        else if (!gEnabled && playing) env->CallVoidMethod(gPlayer, pause);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(cls);
+}
+} // namespace
+
+bool startMusicFromArchive(JavaVM* vm, ScsArchive& archive,
+                           const std::string& entryPath,
+                           const std::string& cacheFile,
+                           bool enabled, int volumePercent,
+                           std::string* error) {
+    if (!vm) { setError(error, "Java VM is unavailable"); return false; }
+    std::vector<uint8_t> bytes;
+    if (!archive.readFile(entryPath, bytes, error)) return false;
+    if (bytes.empty()) { setError(error, "Music archive entry is empty"); return false; }
+
+    const size_t dot = entryPath.find_last_of('.');
+    std::string extension = dot == std::string::npos ? "" : entryPath.substr(dot);
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (extension != ".ogg" && extension != ".mp3" && extension != ".wav") {
+        setError(error, "Unsupported music extension (expected OGG, MP3 or WAV)");
+        return false;
+    }
+    {
+        std::ofstream out(cacheFile, std::ios::binary | std::ios::trunc);
+        if (!out || !out.write(reinterpret_cast<const char*>(bytes.data()),
+                               static_cast<std::streamsize>(bytes.size()))) {
+            setError(error, "Unable to write temporary music file");
+            return false;
+        }
+    }
+
+    EnvScope scope(vm);
+    JNIEnv* env = scope.get();
+    if (!env) { setError(error, "Unable to attach native thread to Java VM"); return false; }
+    releasePlayer(env);
+
+    jclass cls = env->FindClass("android/media/MediaPlayer");
+    if (!cls || clearException(env, error, "Android MediaPlayer class is unavailable")) return false;
+    jmethodID ctor = env->GetMethodID(cls, "<init>", "()V");
+    jmethodID setDataSource = env->GetMethodID(cls, "setDataSource", "(Ljava/lang/String;)V");
+    jmethodID prepare = env->GetMethodID(cls, "prepare", "()V");
+    jmethodID setLooping = env->GetMethodID(cls, "setLooping", "(Z)V");
+    if (!ctor || !setDataSource || !prepare || !setLooping) {
+        env->DeleteLocalRef(cls);
+        setError(error, "Android MediaPlayer methods are unavailable");
+        return false;
+    }
+    jobject local = env->NewObject(cls, ctor);
+    if (!local || clearException(env, error, "Could not create Android MediaPlayer")) {
+        env->DeleteLocalRef(cls);
+        return false;
+    }
+    jstring path = env->NewStringUTF(cacheFile.c_str());
+    env->CallVoidMethod(local, setDataSource, path);
+    env->DeleteLocalRef(path);
+    if (clearException(env, error, "MediaPlayer rejected the extracted music file")) {
+        env->DeleteLocalRef(local); env->DeleteLocalRef(cls); return false;
+    }
+    env->CallVoidMethod(local, prepare);
+    if (clearException(env, error, "Android could not decode the music file")) {
+        env->DeleteLocalRef(local); env->DeleteLocalRef(cls); return false;
+    }
+    env->CallVoidMethod(local, setLooping, JNI_TRUE);
+    if (clearException(env, error, "Could not enable music looping")) {
+        env->DeleteLocalRef(local); env->DeleteLocalRef(cls); return false;
+    }
+    gPlayer = env->NewGlobalRef(local);
+    env->DeleteLocalRef(local);
+    env->DeleteLocalRef(cls);
+    gVm = vm;
+    gPrepared = gPlayer != nullptr;
+    gEnabled = enabled;
+    gVolume = std::max(0, std::min(100, volumePercent));
+    if (gPrepared) applySettings(env);
+    if (!gPrepared) setError(error, "Could not retain Android MediaPlayer instance");
+    return gPrepared;
+}
+
+void syncMusicSettings(bool enabled, int volumePercent) {
+    gEnabled = enabled;
+    gVolume = std::max(0, std::min(100, volumePercent));
+    if (!gVm || !gPlayer) return;
+    EnvScope scope(gVm);
+    if (scope.get()) applySettings(scope.get());
+}
+
+void stopMusic() {
+    if (!gVm || !gPlayer) { gPlayer = nullptr; gPrepared = false; return; }
+    EnvScope scope(gVm);
+    if (scope.get()) releasePlayer(scope.get());
+    else { gPlayer = nullptr; gPrepared = false; }
+    gVm = nullptr;
+}
+
+bool musicIsPrepared() { return gPrepared; }
+} // namespace ets1
