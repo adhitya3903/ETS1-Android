@@ -71,7 +71,7 @@ int main() {
        std::string(data.begin(),data.end())=="deflated-model-payload";
     ok=ok&&archive.readPrefix("deflated/model.pmg",8,data,&error)&&
        std::string(data.begin(),data.end())=="deflated";
-    ok=ok&&archive.readFile("/vehicle\\\\truck\\\\scania\\\\color.dds",data,&error)&&
+    ok=ok&&archive.readFile("/vehicle\\truck\\scania\\color.dds",data,&error)&&
        std::string(data.begin(),data.end())=="texture-payload";
     archive.close();std::remove(path);
     if(!ok) std::cerr<<"SCS archive test failed: "<<error<<'\n';
