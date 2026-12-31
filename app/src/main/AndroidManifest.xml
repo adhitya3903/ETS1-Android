@@ -11,7 +11,7 @@
             android:name="android.app.NativeActivity"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="true"
-            android:screenOrientation="landscape">
+            android:screenOrientation="sensorLandscape">
             <meta-data android:name="android.app.lib_name" android:value="ets1" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
