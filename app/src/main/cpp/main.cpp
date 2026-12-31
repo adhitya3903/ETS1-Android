@@ -19,6 +19,7 @@
 #include "session_controller.h"
 #include "gl_texture.h"
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <dirent.h>
 #include <unistd.h>
@@ -38,6 +39,7 @@ static std::string graphicsConfigPath;
 static ets1::StoragePaths storagePaths;
 static ets1::ScsArchive gameArchive;
 static JavaVM* javaVm = nullptr;
+static std::chrono::steady_clock::time_point appWindowStart{};
 static ets1::AssetCatalog assetCatalog;
 static ets1::SessionController sessionController;
 static GLuint diagnosticTexture = 0;
@@ -358,7 +360,9 @@ static void loadGameData(std::string filesPath) {
 // dipanggil di thread utama setiap frame
 static void pollLoading() {
     if (uiApplied) return;
-    if (!musicAttempted && musicDataReady.load(std::memory_order_acquire)) {
+    const bool loadingScreenVisible = appWindowStart.time_since_epoch().count() != 0 &&
+        std::chrono::duration<float>(std::chrono::steady_clock::now()-appWindowStart).count() >= 2.8f;
+    if (!musicAttempted && loadingScreenVisible && musicDataReady.load(std::memory_order_acquire)) {
         musicAttempted = true;
         if (!pendingMusicData.empty()) {
             const std::string cacheDir = storagePaths.root + "/cache";
@@ -405,6 +409,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             return;
         }
         javaVm = app->activity->vm;
+        appWindowStart = std::chrono::steady_clock::now();
         ets1::initRenderer(app->activity->assetManager);
         ets1::resizeRenderer(ANativeWindow_getWidth(app->window),
                              ANativeWindow_getHeight(app->window));
