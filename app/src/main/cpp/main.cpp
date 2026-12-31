@@ -140,7 +140,9 @@ static void handleCmd(android_app* app, int32_t cmd) {
         if (gameArchive.open(archivePath, &archiveError)) {
             assetCatalog = ets1::buildAssetCatalog(gameArchive);
             std::vector<std::string> browserEntries;
-            browserEntries.reserve(96);
+            browserEntries.reserve(assetCatalog.modelGeometry + assetCatalog.modelDescriptors +
+                                   assetCatalog.animations + assetCatalog.textures +
+                                   assetCatalog.textureRefs + assetCatalog.materials);
             for (const auto& entry : gameArchive.entries()) {
                 const size_t dot = entry.name.find_last_of('.');
                 if (dot == std::string::npos) continue;
@@ -150,7 +152,6 @@ static void handleCmd(android_app* app, int32_t cmd) {
                 if (extension == ".pmg" || extension == ".pmd" || extension == ".pma" ||
                     extension == ".dds" || extension == ".tobj" || extension == ".mat") {
                     browserEntries.push_back(entry.name);
-                    if (browserEntries.size() >= 96) break;
                 }
             }
             ets1::setAssetBrowserData(browserEntries, assetCatalog);
