@@ -34,6 +34,37 @@ static int32_t handleInput(android_app*, AInputEvent* event) {
     if (action != AMOTION_EVENT_ACTION_UP) return 1;
     ets1::handleTouch(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0),
                       1, graphicsSettings);
+    const std::string selectedAsset = ets1::takeSelectedAssetPath();
+    if (!selectedAsset.empty()) {
+        const size_t dot = selectedAsset.find_last_of('.');
+        std::string extension = dot == std::string::npos ? "" : selectedAsset.substr(dot);
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (extension == ".dds") {
+            if (diagnosticTexture != 0) {
+                ets1::destroyGlTexture(diagnosticTexture);
+                diagnosticTexture = 0;
+                ets1::setDiagnosticTexture(0);
+            }
+            ets1::DecodedTexture decoded;
+            std::string textureError;
+            if (ets1::loadDdsRgba8(gameArchive, selectedAsset, decoded, &textureError)) {
+                diagnosticTexture = ets1::uploadDdsTexture(decoded, &textureError);
+                if (diagnosticTexture != 0) {
+                    ets1::setDiagnosticTexture(diagnosticTexture);
+                    LOGI("Asset browser preview: %s (%ux%u)", selectedAsset.c_str(),
+                         decoded.info.width, decoded.info.height);
+                    ets1::appendGameLog(storagePaths, "Asset browser preview: " + selectedAsset);
+                } else {
+                    LOGE("Asset preview upload failed: %s", textureError.c_str());
+                }
+            } else {
+                LOGE("Asset preview decode failed for %s: %s", selectedAsset.c_str(), textureError.c_str());
+            }
+        } else {
+            LOGI("Asset browser selected: %s", selectedAsset.c_str());
+        }
+    }
     if (!graphicsConfigPath.empty() &&
         !ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings)) {
         LOGE("Failed to save graphics settings");
