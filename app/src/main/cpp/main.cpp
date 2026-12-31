@@ -523,19 +523,38 @@ static void loadGameData(std::string filesPath) {
             std::string lobbyModelPath;
             std::string lobbyModelFailure = truckModels.empty()
                 ? "NO TRUCK PMG FOUND IN BASE.SCS" : "NO COMPATIBLE STATIC PMG FORMAT";
+            size_t pmgAttempted = 0;
+            size_t pmgRejected = 0;
+            std::vector<std::string> pmgFailureSamples;
             for (size_t i=0;i<std::min<size_t>(truckModels.size(),256);++i) {
                 std::string modelError;
+                ++pmgAttempted;
                 if (ets1::loadPmgStaticMesh(gameArchive,truckModels[i],pendingLobbyMesh,&modelError)) {
                     hasLobbyMesh=true;
                     lobbyModelPath=truckModels[i];
-                    LOGI("Lobby PMG decoded: %s vertices=%zu indices=%zu",truckModels[i].c_str(),
-                         pendingLobbyMesh.positions.size()/3,pendingLobbyMesh.indices.size());
-                    ets1::appendGameLog(storagePaths,"Lobby PMG decoded: "+truckModels[i]);
+                    LOGI("Lobby PMG decoded: %s vertices=%zu indices=%zu sections=%zu",
+                         truckModels[i].c_str(), pendingLobbyMesh.positions.size()/3,
+                         pendingLobbyMesh.indices.size(), pendingLobbyMesh.sections.size());
+                    ets1::appendGameLog(storagePaths,"Lobby PMG decoded: "+truckModels[i] +
+                        " vertices=" + std::to_string(pendingLobbyMesh.positions.size()/3) +
+                        " indices=" + std::to_string(pendingLobbyMesh.indices.size()) +
+                        " sections=" + std::to_string(pendingLobbyMesh.sections.size()));
                     lobbyModelFailure.clear();
                     break;
                 }
+                ++pmgRejected;
+                if (pmgFailureSamples.size() < 24)
+                    pmgFailureSamples.push_back(truckModels[i] + " (" + modelError + ")");
                 LOGI("Lobby PMG skipped %s: %s",truckModels[i].c_str(),modelError.c_str());
-                if (i < 32) ets1::appendGameLog(storagePaths, "PMG rejected: " + truckModels[i] + " (" + modelError + ")");
+            }
+            LOGI("Showroom PMG parse summary: attempted=%zu rejected=%zu decoded=%s",
+                 pmgAttempted, pmgRejected, hasLobbyMesh ? "yes" : "no");
+            ets1::appendGameLog(storagePaths, "Showroom PMG parse summary: attempted=" +
+                std::to_string(pmgAttempted) + " rejected=" + std::to_string(pmgRejected) +
+                " decoded=" + (hasLobbyMesh ? std::string("yes") : std::string("no")));
+            for (const auto& sample : pmgFailureSamples) {
+                LOGI("PMG failure sample: %s", sample.c_str());
+                ets1::appendGameLog(storagePaths, "PMG failure sample: " + sample);
             }
             // Inventory companions beside the selected truck model. This does not guess
             // binary PMD/MAT layouts; it records real archive paths for the next parser stage.
