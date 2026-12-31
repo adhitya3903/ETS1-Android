@@ -49,4 +49,10 @@ android {
             version '3.22.1'
         }
     }
+
+// Give both installable variants clear, branded APK filenames.
+android.applicationVariants.all { variant ->
+    variant.outputs.all {
+        outputFileName = "Euro-Haul-Simulator-${variant.name}.apk"
+    }
 }
