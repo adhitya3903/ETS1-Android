@@ -31,6 +31,7 @@
 #include <cstdarg>
 #include <ctime>
 #include <mutex>
+#include <unordered_map>
 #include <csignal>
 #include <cstdlib>
 #include <fcntl.h>
@@ -482,43 +483,48 @@ static void loadGameData(std::string filesPath) {
             ets1::appendGameLog(storagePaths, "Showroom PMG candidates: " +
                 std::to_string(truckModels.size()) + " (archive total=" +
                 std::to_string(fallbackModels.size()) + ")");
-            // Prefer a PMG that has a real same-stem PMD and nearby material
-            // companions. A decodable but unrelated wheel/interior mesh must not
-            // win merely because its filename sorts first.
+            // Build companion statistics once. The previous comparator rescanned every
+            // archive entry for every PMG comparison (O(PMG log PMG * archive)),
+            // which could keep 32-bit devices on the loading screen for a very long time.
+            struct CompanionStats { int pmd=0, mat=0, tobj=0, dds=0; };
+            std::unordered_map<std::string, CompanionStats> companionsByDirectory;
+            std::unordered_map<std::string, int> exactPmdByStem;
+            companionsByDirectory.reserve(gameArchive.entryCount()/4 + 1);
+            exactPmdByStem.reserve(gameArchive.entryCount()/8 + 1);
+            for (const auto& entry : gameArchive.entries()) {
+                const std::string normalized = normalizedAssetPath(entry.name);
+                const size_t dot = normalized.find_last_of('.');
+                if (dot == std::string::npos) continue;
+                const size_t slash = normalized.find_last_of('/');
+                const std::string dir = slash == std::string::npos ? std::string() : normalized.substr(0, slash+1);
+                const std::string ext = normalized.substr(dot);
+                auto& stats = companionsByDirectory[dir];
+                if (ext == ".pmd") { ++stats.pmd; ++exactPmdByStem[normalized.substr(0,dot)]; }
+                else if (ext == ".mat") ++stats.mat;
+                else if (ext == ".tobj") ++stats.tobj;
+                else if (ext == ".dds") ++stats.dds;
+            }
+            // Rank the likely truck body first using O(1) lookups per comparison.
             std::sort(truckModels.begin(), truckModels.end(), [&](const std::string& a, const std::string& b) {
-                const auto score=[&](const std::string& path) {
-                    std::string lowerPath=path;
-                    std::transform(lowerPath.begin(),lowerPath.end(),lowerPath.begin(),
-                        [](unsigned char c){return static_cast<char>(std::tolower(c));});
-                    const size_t slash=lowerPath.find_last_of('/');
-                    const std::string dir=slash==std::string::npos?std::string():lowerPath.substr(0,slash+1);
-                    const size_t dot=lowerPath.find_last_of('.');
-                    const std::string stem=dot==std::string::npos?lowerPath:lowerPath.substr(0,dot);
-                    int value=lowerPath.find("model.pmg")!=std::string::npos?100:0;
-                    int pmd=0,mat=0,tobj=0,dds=0;
-                    for(const auto& companion:gameArchive.entries()) {
-                        std::string candidate=companion.name;
-                        std::transform(candidate.begin(),candidate.end(),candidate.begin(),
-                            [](unsigned char c){return static_cast<char>(std::tolower(c));});
-                        if(candidate.size()<=dir.size()||candidate.compare(0,dir.size(),dir)!=0) continue;
-                        const size_t extPos=candidate.find_last_of('.');
-                        if(extPos==std::string::npos) continue;
-                        const std::string ext=candidate.substr(extPos);
-                        if(ext==".pmd") {
-                            ++pmd;
-                            if(candidate.substr(0,extPos)==stem) value+=1000;
-                        } else if(ext==".mat") ++mat;
-                        else if(ext==".tobj") ++tobj;
-                        else if(ext==".dds") ++dds;
-                    }
-                    value+=std::min(pmd,8)*40+std::min(mat,16)*8+
-                           std::min(tobj,16)*4+std::min(dds,32);
-                    if(lowerPath.find("interior")!=std::string::npos)value-=300;
-                    if(lowerPath.find("wheel")!=std::string::npos)value-=200;
+                const auto score = [&](const std::string& path) {
+                    const std::string normalized = normalizedAssetPath(path);
+                    const size_t slash = normalized.find_last_of('/');
+                    const std::string dir = slash == std::string::npos ? std::string() : normalized.substr(0,slash+1);
+                    const size_t dot = normalized.find_last_of('.');
+                    const std::string stem = dot == std::string::npos ? normalized : normalized.substr(0,dot);
+                    const auto found = companionsByDirectory.find(dir);
+                    const CompanionStats stats = found == companionsByDirectory.end() ? CompanionStats{} : found->second;
+                    int value = normalized.find("model.pmg") != std::string::npos ? 100 : 0;
+                    const auto exact = exactPmdByStem.find(stem);
+                    if (exact != exactPmdByStem.end()) value += 1000;
+                    value += std::min(stats.pmd,8)*40 + std::min(stats.mat,16)*8 +
+                             std::min(stats.tobj,16)*4 + std::min(stats.dds,32);
+                    if (normalized.find("interior") != std::string::npos) value -= 300;
+                    if (normalized.find("wheel") != std::string::npos) value -= 200;
                     return value;
                 };
-                const int sa=score(a),sb=score(b);
-                return sa==sb?a.size()<b.size():sa>sb;
+                const int sa = score(a), sb = score(b);
+                return sa == sb ? a.size() < b.size() : sa > sb;
             });
             std::string lobbyModelPath;
             std::string lobbyModelFailure = truckModels.empty()
