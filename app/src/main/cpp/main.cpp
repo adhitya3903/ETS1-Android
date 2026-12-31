@@ -37,7 +37,7 @@ static std::string normalizedAssetPath(std::string path) {
     result.reserve(path.size());
     bool previousSlash = false;
     for (unsigned char ch : path) {
-        if (ch == '\\\\' || ch == '/') {
+        if (ch == '\\' || ch == '/') {
             if (!previousSlash && !result.empty()) result.push_back('/');
             previousSlash = true;
         } else {
