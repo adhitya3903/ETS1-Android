@@ -288,9 +288,26 @@ void drawFrame(const GraphicsSettings& s) {
       dropdown(315,392,190,presetName(s.preset));
       rect(315,430,120,25,.28f,.28f,.29f); label("APPLY",345,438,1.2f);
       rect(450,430,120,25,.28f,.28f,.29f); label("DEFAULTS",463,438,1.0f);
+    } else if (selectedTab == 3) {
+      label("AUDIO SETTINGS",85,105,1.65f,.25f,.25f,.25f);
+      label("MASTER VOLUME",85,160,1.35f,.22f,.22f,.22f);
+      slider(350,170,390,s.masterVolume/100.0f);
+      label((std::to_string(s.masterVolume)+"%").c_str(),770,160,1.2f,.28f,.28f,.28f);
+      label("MUSIC VOLUME",85,225,1.35f,.22f,.22f,.22f);
+      slider(350,235,390,s.musicVolume/100.0f);
+      label((std::to_string(s.musicVolume)+"%").c_str(),770,225,1.2f,.28f,.28f,.28f);
+      label("SOUND EFFECTS",85,290,1.35f,.22f,.22f,.22f);
+      slider(350,300,390,s.effectsVolume/100.0f);
+      label((std::to_string(s.effectsVolume)+"%").c_str(),770,290,1.2f,.28f,.28f,.28f);
+      label("ENGINE SOUND",85,355,1.35f,.22f,.22f,.22f);
+      slider(350,365,390,s.engineVolume/100.0f);
+      label((std::to_string(s.engineVolume)+"%").c_str(),770,355,1.2f,.28f,.28f,.28f);
+      label("Volume preferences are saved on this device.",85,420,1.0f,.42f,.42f,.42f);
+      label("Audio playback integration is still in development.",85,445,1.0f,.62f,.42f,.22f);
     } else {
-      label("THIS OPTIONS PAGE IS UNDER CONSTRUCTION",85,160,1.7f,.95f,.88f,.62f);
-      label("PC STYLE MENU - ANDROID TOUCH INPUT",85,205,1.4f);
+      label("CONTROLS AND GAMEPLAY CONFIGURATION",85,150,1.45f,.25f,.25f,.25f);
+      label("This section is reserved for the complete ETS1",85,205,1.1f,.42f,.42f,.42f);
+      label("keyboard, controller and gameplay settings.",85,232,1.1f,.42f,.42f,.42f);
     }
     rect(38,562,130,0,.8f,.8f,.8f);
     label("CLOSE",40,540,1.35f,.35f,.35f,.35f);
@@ -341,6 +358,13 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     if(lobbyPage==4 || lobbyPage==5){if(uy>285){lobbyPage=0;}return;}
     if(lobbyPage==1 && uy>=530 && ux<150){lobbyPage=0;return;}
     if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;return;}
+    if (selectedTab == 3) {
+      if (uy >= 145 && uy <= 190 && ux >= 350 && ux <= 740) s.masterVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
+      else if (uy >= 210 && uy <= 255 && ux >= 350 && ux <= 740) s.musicVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
+      else if (uy >= 275 && uy <= 320 && ux >= 350 && ux <= 740) s.effectsVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
+      else if (uy >= 340 && uy <= 385 && ux >= 350 && ux <= 740) s.engineVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
+      return;
+    }
     if(selectedTab!=0)return;
     if(ux>=315&&ux<=505&&uy>=102&&uy<=128){
       if(s.renderScalePercent<75)s.renderScalePercent=75;
