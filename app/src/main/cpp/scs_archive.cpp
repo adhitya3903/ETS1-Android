@@ -1,5 +1,6 @@
 #include "scs_archive.h"
 #include <algorithm>
+#include <cctype>
 #include <limits>
 #include <zlib.h>
 
@@ -24,7 +25,7 @@ std::string normalizedPath(const std::string& path) {
     std::string result;
     result.reserve(path.size());
     for (unsigned char ch : path) {
-        if (ch == '\\\\') result.push_back('/');
+        if (ch == '\\') result.push_back('/');
         else result.push_back(static_cast<char>(std::tolower(ch)));
     }
     while (!result.empty() && result.front() == '/') result.erase(result.begin());
