@@ -28,10 +28,14 @@
 #include <sys/stat.h>
 #include <cstring>
 #include <algorithm>
+#include <cstdarg>
+#include <ctime>
+#include <mutex>
+#include <csignal>
+#include <cstdlib>
+#include <fcntl.h>
 
 #define LOG_TAG "ETS1Android"
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static std::string normalizedAssetPath(std::string path) {
     std::string result;
@@ -57,6 +61,65 @@ static EGLContext context = EGL_NO_CONTEXT;
 static ets1::GraphicsSettings graphicsSettings;
 static std::string graphicsConfigPath;
 static ets1::StoragePaths storagePaths;
+static std::mutex logMutex;
+static int crashLogFd = -1;
+
+static void writeAppLog(int priority, const char* format, ...) {
+    char message[2048];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(message, sizeof(message), format, args);
+    va_end(args);
+    __android_log_print(priority, LOG_TAG, "%s", message);
+    std::lock_guard<std::mutex> lock(logMutex);
+    if (storagePaths.log.empty()) return;
+    FILE* file = std::fopen(storagePaths.log.c_str(), "ab");
+    if (!file) return;
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
+    char stamp[32];
+    std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
+    std::fprintf(file, "[%s] %s %s\n", stamp,
+                 priority >= ANDROID_LOG_ERROR ? "E" :
+                 priority >= ANDROID_LOG_WARN ? "W" :
+                 priority >= ANDROID_LOG_INFO ? "I" : "D", message);
+    std::fflush(file);
+    std::fclose(file);
+}
+
+static void fatalSignalHandler(int signalNumber, siginfo_t*, void*) {
+    if (crashLogFd >= 0) {
+        static const char prefix[] = "\n[FATAL] Native crash signal ";
+        (void)::write(crashLogFd, prefix, sizeof(prefix) - 1);
+        char digits[16];
+        size_t count = 0;
+        unsigned int value = static_cast<unsigned int>(signalNumber);
+        do { digits[count++] = static_cast<char>('0' + value % 10); value /= 10; } while (value && count < sizeof(digits));
+        while (count) (void)::write(crashLogFd, &digits[--count], 1);
+        static const char suffix[] = ". Android tombstone contains native backtrace.\n";
+        (void)::write(crashLogFd, suffix, sizeof(suffix) - 1);
+    }
+    _exit(128 + signalNumber);
+}
+
+static void installCrashLogging() {
+    if (!storagePaths.log.empty()) crashLogFd = ::open(storagePaths.log.c_str(), O_WRONLY | O_APPEND | O_CREAT, 0600);
+    struct sigaction action{};
+    action.sa_sigaction = fatalSignalHandler;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_SIGINFO;
+    const int signals[] = {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL};
+    for (int signalNumber : signals) sigaction(signalNumber, &action, nullptr);
+    std::set_terminate([]() {
+        writeAppLog(ANDROID_LOG_FATAL, "Unhandled C++ exception: std::terminate");
+        std::abort();
+    });
+}
+
+#define LOGI(...) writeAppLog(ANDROID_LOG_INFO, __VA_ARGS__)
+#define LOGE(...) writeAppLog(ANDROID_LOG_ERROR, __VA_ARGS__)
+
 static ets1::ScsArchive gameArchive;
 static JavaVM* javaVm = nullptr;
 static std::chrono::steady_clock::time_point appWindowStart{};
@@ -715,7 +778,9 @@ static void handleCmd(android_app* app, int32_t cmd) {
         if (!ets1::initializeStorage(appFilesPath, storagePaths, &storageError)) {
             LOGE("Storage initialization failed: %s", storageError.c_str());
         } else {
-            ets1::appendGameLog(storagePaths, "Hachiroku Official - ETS1 Android started");
+            installCrashLogging();
+            LOGI("Euro Truck Simulator native logging initialized: %s", storagePaths.log.c_str());
+            ets1::appendGameLog(storagePaths, "Hachiroku Official - Euro Truck Simulator started");
             ets1::appendGameLog(storagePaths, "Session mode: OFFLINE READY (online is optional)");
             ets1::appendGameLog(storagePaths, "User folders: Documents, Metadata, Others");
         }

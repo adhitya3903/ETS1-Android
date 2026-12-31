@@ -55,6 +55,6 @@ android {
 // Give both installable variants clear, branded APK filenames.
 android.applicationVariants.all { variant ->
     variant.outputs.all {
-        outputFileName = "Euro-Haul-Simulator-${variant.name}.apk"
+        outputFileName = "Euro-Truck-Simulator-${variant.name}.apk"
     }
 }
