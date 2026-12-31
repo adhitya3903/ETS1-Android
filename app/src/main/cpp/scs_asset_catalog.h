@@ -7,7 +7,11 @@ namespace ets1 {
 
 struct AssetCatalog {
     size_t total = 0;
-    size_t models = 0;       // .pmg, .pmd
+    size_t modelGeometry = 0; // .pmg
+    size_t modelDescriptors = 0; // .pmd
+    size_t animations = 0;    // .pma
+    size_t collisions = 0;    // .pmc
+    size_t prefabs = 0;       // .ppd
     size_t textures = 0;     // .dds
     size_t textureRefs = 0;  // .tobj
     size_t materials = 0;    // .mat
