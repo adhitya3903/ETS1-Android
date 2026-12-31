@@ -113,6 +113,35 @@ static void handleCmd(android_app* app, int32_t cmd) {
             LOGI("Asset catalog: models=%zu textures=%zu textureRefs=%zu materials=%zu definitions=%zu audio=%zu other=%zu",
                  assetCatalog.models, assetCatalog.textures, assetCatalog.textureRefs,
                  assetCatalog.materials, assetCatalog.definitions, assetCatalog.audio, assetCatalog.other);
+            // Inspect small prefixes of real model entries directly inside base.scs.
+            // This is format discovery only; it never extracts full models to storage.
+            size_t modelSamples = 0;
+            for (const auto& entry : gameArchive.entries()) {
+                const size_t dot = entry.name.find_last_of('.');
+                if (dot == std::string::npos) continue;
+                std::string extension = entry.name.substr(dot);
+                std::transform(extension.begin(), extension.end(), extension.begin(),
+                               [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                if (extension != ".pmg" && extension != ".pmd") continue;
+                std::vector<uint8_t> prefix;
+                std::string modelError;
+                if (!gameArchive.readPrefix(entry.name, 24, prefix, &modelError)) {
+                    LOGI("Model probe skipped %s: %s", entry.name.c_str(), modelError.c_str());
+                    continue;
+                }
+                char hex[24 * 3 + 1] = {};
+                size_t pos = 0;
+                for (uint8_t byte : prefix) {
+                    const int written = std::snprintf(hex + pos, sizeof(hex) - pos,
+                                                      "%02X ", static_cast<unsigned int>(byte));
+                    if (written <= 0 || static_cast<size_t>(written) >= sizeof(hex) - pos) break;
+                    pos += static_cast<size_t>(written);
+                }
+                LOGI("Model probe %s size=%u prefix=%s", entry.name.c_str(), entry.size, hex);
+                ++modelSamples;
+                if (modelSamples >= 8) break;
+            }
+            LOGI("Model header probe inspected %zu entries (max 24 bytes each)", modelSamples);
             // Diagnostic milestone: decode and upload one real DDS from base.scs.
             // The texture is not yet connected to a visible 3D scene.
             size_t ddsCandidatesChecked = 0;
