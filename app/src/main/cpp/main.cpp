@@ -381,13 +381,20 @@ static void loadGameData(std::string filesPath) {
                 ++audioFilesSeen;
                 const size_t slash = path.find_last_of('/');
                 const std::string base = path.substr(slash == std::string::npos ? 0 : slash + 1);
-                int rank = 100;
+                // Lobby music must come from a music directory or an explicitly
+                // named main/menu track. Do not feed AI, engine, horn or traffic SFX
+                // to MediaPlayer just because they share an audio extension.
+                const bool inMusicDirectory =
+                    path.find("/music/") != std::string::npos ||
+                    path.rfind("music/", 0) == 0;
+                const bool namedMenuTrack = base == "main" + ext ||
+                    base == "menu" + ext || base == "music" + ext;
+                if (!inMusicDirectory && !namedMenuTrack) continue;
+                int rank = 30;
                 if (base == "main" + ext) rank = 0;
                 else if (base == "menu" + ext) rank = 5;
                 else if (base == "music" + ext) rank = 10;
-                else if (path.find("music") != std::string::npos) rank = 20;
-                else if (path.find("sound") != std::string::npos) rank = 40;
-                else rank = 80;
+                else rank = 20;
                 musicCandidates.emplace_back(rank, entry.name);
             }
             std::stable_sort(musicCandidates.begin(), musicCandidates.end(),
@@ -412,7 +419,7 @@ static void loadGameData(std::string filesPath) {
                          candidate.second.c_str(), candidateBytes.size());
                     continue;
                 }
-                constexpr size_t kMaxMusicCandidates = 8;
+                constexpr size_t kMaxMusicCandidates = 4;
                 constexpr size_t kMaxMusicBytes = 96u * 1024u * 1024u;
                 size_t stagedBytes = 0;
                 for (const auto& staged : pendingMusicCandidates) stagedBytes += staged.bytes.size();
@@ -764,8 +771,16 @@ static void pollLoading() {
     if (uiApplied) return;
     const bool loadingScreenVisible = appWindowStart.time_since_epoch().count() != 0 &&
         std::chrono::duration<float>(std::chrono::steady_clock::now()-appWindowStart).count() >= 2.8f;
-    if (!musicAttempted && loadingScreenVisible && musicDataReady.load(std::memory_order_acquire)) {
+    const bool audioReady = musicDataReady.load(std::memory_order_acquire);
+    if (!musicAttempted && loadingScreenVisible && audioReady) {
         musicAttempted = true;
+        LOGI("Lobby audio start gate reached: candidates=%zu enabled=%s volume=%d vm=%s",
+             pendingMusicCandidates.size(), graphicsSettings.musicEnabled ? "yes" : "no",
+             graphicsSettings.musicVolume * graphicsSettings.masterVolume / 100,
+             javaVm ? "available" : "missing");
+        ets1::appendGameLog(storagePaths, "Lobby audio start gate reached: candidates=" +
+            std::to_string(pendingMusicCandidates.size()) +
+            " enabled=" + (graphicsSettings.musicEnabled ? std::string("yes") : std::string("no")));
         if (!pendingMusicCandidates.empty()) {
             const std::string cacheDir = storagePaths.root + "/cache";
             mkdir(cacheDir.c_str(), 0700);
