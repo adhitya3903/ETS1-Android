@@ -8,10 +8,10 @@ android {
 
     defaultConfig {
         applicationId 'com.ets1.mobile.port'
-        minSdk 19
+        minSdk 23
         targetSdk 36
-        versionCode 5005
-        versionName '0.1.4-legacy-experiment'
+        versionCode 5
+        versionName '0.1.4'
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
         }
