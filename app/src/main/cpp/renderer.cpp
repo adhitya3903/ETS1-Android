@@ -62,6 +62,7 @@ float lobbyCenter[3]={0,0,0};
 float lobbyModelScale=1.f;
 float lobbyYaw=0.20f; // updated from a gentle automatic showroom sway
 bool lobbyModelReady=false;
+std::string showroomStatus="SCANNING BASE.SCS FOR TRUCK MODEL";
 GLint rectPosition=-1, rectColor=-1;
 // kotak digambar sebagai quad, jadi alpha benar-benar transparan
 void rect(float x,float y,float w,float h,float r,float g,float b,float a=1.f) {
@@ -279,9 +280,10 @@ void drawLobby(int active){
         for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
         rect(0,540,1024,60,.91f,.91f,.91f);
     }
-    labelC("EURO TRUCK",512,42,2.8f,1.f,.60f,0.f);
+    labelC("EURO HAUL",512,42,2.8f,1.f,.60f,0.f);
     rect(440,88,144,28,.72f,.08f,.10f);
     labelC("SIMULATOR",512,95,1.4f);
+    if(lobbyPage==0 && !lobbyModelReady) labelC(showroomStatus.c_str(),512,285,1.05f,.42f,.42f,.42f);
     const char* menu[]={"New Game","Load Game","Options","Credits","Quit Game"};
     const float cx[]={117,307,510,717,922};
     for(int i=0;i<5;i++){
@@ -345,6 +347,7 @@ bool initRenderer(AAssetManager* assetManager){
  if(!hachirokuSplashTexture) __android_log_print(ANDROID_LOG_ERROR,"ETS1Splash","Hachiroku splash texture unavailable; using fallback");
  return glGetError()==GL_NO_ERROR;
 }
+void setShowroomStatus(const std::string& status){ showroomStatus=status; }
 void setLobbyModel(const StaticMesh& mesh){
     if(lobbyVertexBuffer)glDeleteBuffers(1,&lobbyVertexBuffer);
     if(lobbyIndexBuffer)glDeleteBuffers(1,&lobbyIndexBuffer);

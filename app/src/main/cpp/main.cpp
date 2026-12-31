@@ -299,23 +299,38 @@ static void loadGameData(std::string filesPath) {
             // start while the loading screen is still visible.
             pendingMusicData.clear();
             pendingMusicExtension.clear();
-            const char* musicPaths[]={"sound/music/main.ogg","sound/music/main.mp3","sound/music/main.wav"};
-            for(const char* wanted:musicPaths) {
-                for(const auto& entry:gameArchive.entries()) {
-                    std::string lower=entry.name;
-                    std::transform(lower.begin(),lower.end(),lower.begin(),
-                        [](unsigned char c){return static_cast<char>(std::tolower(c));});
-                    if(lower==wanted) {
-                        std::string musicError;
-                        if(gameArchive.readFile(entry.name,pendingMusicData,&musicError)) {
-                            const size_t dot=entry.name.find_last_of('.');
-                            pendingMusicExtension=dot==std::string::npos?"":entry.name.substr(dot);
-                            LOGI("Prefetched lobby music %s (%zu bytes)",entry.name.c_str(),pendingMusicData.size());
-                        } else LOGE("Could not read lobby music %s: %s",entry.name.c_str(),musicError.c_str());
-                        break;
-                    }
+            // Prefer the conventional main track, then discover other supported music
+            // files under music directories because ETS1 packs vary in their basenames.
+            std::vector<std::pair<int, std::string>> musicCandidates;
+            for (const auto& entry : gameArchive.entries()) {
+                const std::string path = normalizedAssetPath(entry.name);
+                const size_t dot = path.find_last_of('.');
+                if (dot == std::string::npos) continue;
+                const std::string ext = path.substr(dot);
+                if (ext != ".ogg" && ext != ".mp3" && ext != ".wav") continue;
+                if (path.find("/music/") == std::string::npos &&
+                    path.rfind("music/", 0) != 0 &&
+                    path.find("sound/music") == std::string::npos) continue;
+                const size_t slash = path.find_last_of('/');
+                const std::string base = path.substr(slash == std::string::npos ? 0 : slash + 1);
+                int rank = 100;
+                if (base == "main" + ext) rank = 0;
+                else if (base == "menu" + ext) rank = 10;
+                else if (base == "music" + ext) rank = 20;
+                musicCandidates.emplace_back(rank, entry.name);
+            }
+            std::stable_sort(musicCandidates.begin(), musicCandidates.end(),
+                [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (const auto& candidate : musicCandidates) {
+                std::string musicError;
+                if (gameArchive.readFile(candidate.second, pendingMusicData, &musicError) &&
+                    !pendingMusicData.empty()) {
+                    const size_t dot = candidate.second.find_last_of('.');
+                    pendingMusicExtension = dot == std::string::npos ? "" : candidate.second.substr(dot);
+                    LOGI("Prefetched lobby music %s (%zu bytes)", candidate.second.c_str(), pendingMusicData.size());
+                    break;
                 }
-                if(!pendingMusicData.empty()) break;
+                LOGE("Could not read lobby music %s: %s", candidate.second.c_str(), musicError.c_str());
             }
             musicDataReady.store(true,std::memory_order_release);
             loadProgress = 0.6f;
@@ -352,8 +367,9 @@ static void loadGameData(std::string filesPath) {
                                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                 const size_t dot = name.find_last_of('.');
                 if (dot == std::string::npos || name.substr(dot) != ".pmg") continue;
-                if (name.find("vehicle/truck") != std::string::npos ||
-                    name.find("vehicle\\\\truck") != std::string::npos)
+                const std::string normalizedName = normalizedAssetPath(entry.name);
+                if (normalizedName.find("vehicle/truck/") != std::string::npos ||
+                    normalizedName.rfind("vehicle/truck", 0) == 0)
                     truckModels.push_back(entry.name);
             }
             // Prefer a PMG that has a real same-stem PMD and nearby material
@@ -395,7 +411,9 @@ static void loadGameData(std::string filesPath) {
                 return sa==sb?a.size()<b.size():sa>sb;
             });
             std::string lobbyModelPath;
-            for (size_t i=0;i<std::min<size_t>(truckModels.size(),32);++i) {
+            std::string lobbyModelFailure = truckModels.empty()
+                ? "NO TRUCK PMG FOUND IN BASE.SCS" : "NO COMPATIBLE STATIC PMG FORMAT";
+            for (size_t i=0;i<std::min<size_t>(truckModels.size(),64);++i) {
                 std::string modelError;
                 if (ets1::loadPmgStaticMesh(gameArchive,truckModels[i],pendingLobbyMesh,&modelError)) {
                     hasLobbyMesh=true;
@@ -403,6 +421,7 @@ static void loadGameData(std::string filesPath) {
                     LOGI("Lobby PMG decoded: %s vertices=%zu indices=%zu",truckModels[i].c_str(),
                          pendingLobbyMesh.positions.size()/3,pendingLobbyMesh.indices.size());
                     ets1::appendGameLog(storagePaths,"Lobby PMG decoded: "+truckModels[i]);
+                    lobbyModelFailure.clear();
                     break;
                 }
                 LOGI("Lobby PMG skipped %s: %s",truckModels[i].c_str(),modelError.c_str());
@@ -534,7 +553,11 @@ static void loadGameData(std::string filesPath) {
                     LOGI("No supported PMD/MAT/TOBJ/DDS material chain for selected showroom mesh");
 
             }
-            if(!hasLobbyMesh) LOGI("No supported static truck PMG found for lobby showroom");
+            if(!hasLobbyMesh) {
+                LOGE("Showroom model unavailable: %s (PMG candidates=%zu)", lobbyModelFailure.c_str(), truckModels.size());
+                ets1::appendGameLog(storagePaths, "SHOWROOM ERROR: " + lobbyModelFailure +
+                    " (PMG candidates=" + std::to_string(truckModels.size()) + ")");
+            }
             // Inspect bounded prefixes of model and material companions directly inside base.scs.
             // Prefer the selected truck directory so format discovery follows real Scania assets.
             const size_t selectedSlash=lobbyModelPath.find_last_of("/\\\\");
@@ -624,12 +647,20 @@ static void pollLoading() {
                 ets1::appendGameLog(storagePaths,"WARNING: lobby music failed: "+audioError);
             }
             pendingMusicData.clear();
-        } else LOGI("No sound/music/main.ogg, main.mp3 or main.wav found in base.scs");
+        } else {
+            LOGE("No supported music file found under a music directory in base.scs");
+            ets1::appendGameLog(storagePaths, "AUDIO WARNING: no OGG/MP3/WAV music file found under music directory");
+        }
     }
     if (!loadDone) { ets1::setStartupProgress(loadProgress, false); return; }
     if (loadThread.joinable()) loadThread.join();
     ets1::setAssetBrowserData(pendingEntries, assetCatalog);
-    if (hasLobbyMesh) ets1::setLobbyModel(pendingLobbyMesh);
+    if (hasLobbyMesh) {
+        ets1::setLobbyModel(pendingLobbyMesh);
+        ets1::setShowroomStatus("TRUCK MODEL LOADED");
+    } else {
+        ets1::setShowroomStatus("TRUCK MODEL NOT FOUND - CHECK BASE.SCS");
+    }
     if (!pendingLobbyTextures.empty()) {
         uint32_t maxPiece = 0;
         for (const auto& pending : pendingLobbyTextures) maxPiece = std::max(maxPiece, pending.pieceIndex);
