@@ -16,6 +16,8 @@
 #include <cctype>
 #include <dirent.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <cstring>
 #include <algorithm>
 
 #define LOG_TAG "ETS1Android"
@@ -49,6 +51,27 @@ static void refreshSaveSlots() {
     ets1::setSaveGameSlots(slots);
 }
 
+static bool removeSaveEntryRecursive(const std::string& path) {
+    struct stat info {};
+    if (lstat(path.c_str(), &info) != 0) return false;
+
+    // Do not follow symlinks while deleting a save slot.
+    if (!S_ISDIR(info.st_mode) || S_ISLNK(info.st_mode))
+        return unlink(path.c_str()) == 0;
+
+    DIR* directory = opendir(path.c_str());
+    if (!directory) return false;
+    bool success = true;
+    while (dirent* entry = readdir(directory)) {
+        if (std::strcmp(entry->d_name, ".") == 0 ||
+            std::strcmp(entry->d_name, "..") == 0) continue;
+        if (!removeSaveEntryRecursive(path + "/" + entry->d_name))
+            success = false;
+    }
+    closedir(directory);
+    return success && rmdir(path.c_str()) == 0;
+}
+
 static int32_t handleInput(android_app*, AInputEvent* event) {
     if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
     const int action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
@@ -66,13 +89,17 @@ static int32_t handleInput(android_app*, AInputEvent* event) {
                 std::sort(current.begin(), current.end());
             }
         }
-        if (index < current.size() && current[index].find('/') == std::string::npos &&
-            current[index].find("..") == std::string::npos) {
+        if (index < current.size() && current[index] != "." && current[index] != ".." &&
+            current[index].find('/') == std::string::npos &&
+            current[index].find('\\') == std::string::npos) {
             const std::string target = storagePaths.save + "/" + current[index];
-            if (unlink(target.c_str()) == 0) {
-                LOGI("Deleted save entry: %s", current[index].c_str());
-                ets1::appendGameLog(storagePaths, "Deleted save entry: " + current[index]);
-            } else LOGE("Could not delete save entry: %s", current[index].c_str());
+            if (removeSaveEntryRecursive(target)) {
+                LOGI("Deleted save slot: %s", current[index].c_str());
+                ets1::appendGameLog(storagePaths, "Deleted save slot: " + current[index]);
+            } else {
+                LOGE("Could not fully delete save slot: %s", current[index].c_str());
+                ets1::appendGameLog(storagePaths, "ERROR: Could not delete save slot: " + current[index]);
+            }
         }
         refreshSaveSlots();
     }
