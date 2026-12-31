@@ -52,6 +52,7 @@ GLuint lobbyVertexBuffer=0, lobbyIndexBuffer=0, lobbyModelProgram=0;
 GLint lobbyPosition=-1, lobbyNormal=-1, lobbyUv=-1, lobbyMvp=-1, lobbyModelUniform=-1, lobbySampler=-1, lobbyHasTexture=-1;
 GLuint lobbyMaterialTexture=0;
 GLsizei lobbyIndexCount=0;
+std::vector<StaticMeshSection> lobbySubmeshes;
 float lobbyCenter[3]={0,0,0};
 float lobbyModelScale=1.f;
 float lobbyYaw=0.20f; // updated from a gentle automatic showroom sway
@@ -130,7 +131,13 @@ void drawLobbyModel(){
     glVertexAttribPointer(static_cast<GLuint>(lobbyNormal),3,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(3*sizeof(float)));
     glVertexAttribPointer(static_cast<GLuint>(lobbyUv),2,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(6*sizeof(float)));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,lobbyIndexBuffer);
-    glDrawElements(GL_TRIANGLES,lobbyIndexCount,GL_UNSIGNED_SHORT,nullptr);
+    // Keep each PMG piece as an independent draw range. This is the basis for
+    // per-piece material binding; never merge away the original piece boundaries.
+    for(const auto& section:lobbySubmeshes){
+        if(section.indexCount==0 || section.firstIndex+section.indexCount>static_cast<uint32_t>(lobbyIndexCount)) continue;
+        glDrawElements(GL_TRIANGLES,static_cast<GLsizei>(section.indexCount),GL_UNSIGNED_SHORT,
+            reinterpret_cast<const void*>(static_cast<uintptr_t>(section.firstIndex)*sizeof(uint16_t)));
+    }
     glDisableVertexAttribArray(static_cast<GLuint>(lobbyPosition));glDisableVertexAttribArray(static_cast<GLuint>(lobbyNormal));glDisableVertexAttribArray(static_cast<GLuint>(lobbyUv));
     glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glUseProgram(0);glDisable(GL_DEPTH_TEST);
 }
@@ -330,7 +337,7 @@ bool initRenderer(AAssetManager* assetManager){
 void setLobbyModel(const StaticMesh& mesh){
     if(lobbyVertexBuffer)glDeleteBuffers(1,&lobbyVertexBuffer);
     if(lobbyIndexBuffer)glDeleteBuffers(1,&lobbyIndexBuffer);
-    lobbyVertexBuffer=lobbyIndexBuffer=0;lobbyIndexCount=0;lobbyModelReady=false;
+    lobbyVertexBuffer=lobbyIndexBuffer=0;lobbyIndexCount=0;lobbySubmeshes.clear();lobbyModelReady=false;
     if(mesh.positions.size()<9||mesh.indices.size()<3||mesh.positions.size()%3!=0)return;
     std::vector<float> interleaved;
     const size_t count=mesh.positions.size()/3;
@@ -355,7 +362,10 @@ void setLobbyModel(const StaticMesh& mesh){
     glGenBuffers(1,&lobbyIndexBuffer);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,lobbyIndexBuffer);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,mesh.indices.size()*sizeof(uint16_t),mesh.indices.data(),GL_STATIC_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
-    lobbyIndexCount=static_cast<GLsizei>(mesh.indices.size());lobbyModelReady=true;
+    lobbyIndexCount=static_cast<GLsizei>(mesh.indices.size());
+    lobbySubmeshes=mesh.sections;
+    if(lobbySubmeshes.empty()) lobbySubmeshes.push_back({0u,static_cast<uint32_t>(mesh.indices.size()),0u});
+    lobbyModelReady=true;
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
 void setLobbyMaterialTexture(unsigned int texture){lobbyMaterialTexture=(GLuint)texture;}
