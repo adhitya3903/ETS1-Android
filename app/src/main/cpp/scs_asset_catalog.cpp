@@ -21,7 +21,11 @@ AssetCatalog buildAssetCatalog(const ScsArchive& archive) {
     for (const ScsArchive::Entry& entry : archive.entries()) {
         ++catalog.total;
         const std::string ext = extensionOf(entry.name);
-        if (ext == ".pmg" || ext == ".pmd") ++catalog.models;
+        if (ext == ".pmg") ++catalog.modelGeometry;
+        else if (ext == ".pmd") ++catalog.modelDescriptors;
+        else if (ext == ".pma") ++catalog.animations;
+        else if (ext == ".pmc") ++catalog.collisions;
+        else if (ext == ".ppd") ++catalog.prefabs;
         else if (ext == ".dds") ++catalog.textures;
         else if (ext == ".tobj") ++catalog.textureRefs;
         else if (ext == ".mat") ++catalog.materials;
