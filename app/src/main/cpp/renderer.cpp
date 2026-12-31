@@ -165,12 +165,12 @@ void drawFrame(const GraphicsSettings& s) {
       label("BACK",60,540,1.4f,.35f,.35f,.35f);
       return;
     }
-    if (lobbyPage == 4) {
+    if (lobbyPage == 4 || lobbyPage == 5) {
       rect(280,205,464,175,.78f,.78f,.77f);
       rect(290,215,444,155,.96f,.96f,.95f);
-      label("QUIT GAME?",425,250,1.8f,.25f,.25f,.25f);
-      label("BACK",365,315,1.5f,.35f,.35f,.35f);
-      label("QUIT",585,315,1.5f,.95f,.55f,.08f);
+      label(lobbyPage==4?"QUIT GAME":"NEW GAME",425,250,1.8f,.25f,.25f,.25f);
+      label(lobbyPage==4?"EXIT ACTION NOT CONNECTED":"GAME STARTUP NOT READY",350,280,1.0f,.45f,.45f,.45f);
+      label("BACK",470,325,1.5f,.95f,.55f,.08f);
       return;
     }
     glClearColor(.84f,.84f,.82f,1); glClear(GL_COLOR_BUFFER_BIT);
@@ -207,7 +207,7 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     const float ux=x/sx, uy=y/sy;
     if(lobbyPage==0){
       if(uy>=475&&uy<=555){
-        if(ux<205){lobbyPage=4;}
+        if(ux<205){lobbyPage=5;}
         else if(ux<420){lobbyPage=2;}
         else if(ux<625){lobbyPage=1;selectedTab=0;}
         else if(ux<825){lobbyPage=3;}
@@ -216,7 +216,7 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(lobbyPage==2 || lobbyPage==3){if(uy>420 || uy<80)lobbyPage=0;return;}
-    if(lobbyPage==4){if(uy>285){lobbyPage=0;}return;}
+    if(lobbyPage==4 || lobbyPage==5){if(uy>285){lobbyPage=0;}return;}
     if(lobbyPage==1 && uy>=530 && ux<150){lobbyPage=0;return;}
     if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;return;}
     if(selectedTab!=0)return;
