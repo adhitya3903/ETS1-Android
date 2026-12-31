@@ -61,7 +61,8 @@ int main() {
     char path[]="/tmp/ets1_scs_test_XXXXXX";
     const int fd=mkstemp(path); if(fd<0) return 1; close(fd);
     const auto zip=makeZip({{"sound/music/main.ogg","stored-audio-payload",false},
-                            {"deflated/model.pmg","deflated-model-payload",true},\n                            {"Vehicle/Truck/Scania/Color.DDS","texture-payload",false}});
+                            {"deflated/model.pmg","deflated-model-payload",true},
+                            {"Vehicle/Truck/Scania/Color.DDS","texture-payload",false}});
     {std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<const char*>(zip.data()),static_cast<std::streamsize>(zip.size()));}
     ets1::ScsArchive archive;std::string error;bool ok=archive.open(path,&error);
     std::vector<uint8_t> data;
