@@ -24,6 +24,7 @@ int lobbyPage=0; // 0 lobby, 1 options, 2 load-game panel, 3 credits, 4 confirma
 std::vector<std::string> browserAssets;
 std::vector<std::string> saveGameSlots;
 size_t selectedSaveSlot=0;
+size_t savePage=0;
 bool deleteSaveRequested=false;
 bool loadSaveRequested=false;
 float startupProgress=0.0f;
@@ -470,12 +471,20 @@ void drawScene(const GraphicsSettings& s) {
       rect(291,82,442,387,.86f,.86f,.85f); rect(293,84,438,383,1.f,1.f,1.f);
       labelC("Load Game",512,82,1.8f,.96f,.58f,.08f);
       rect(312,103,400,345,.60f,.60f,.60f);
+      const size_t pageCount=std::max<size_t>(1,(saveGameSlots.size()+3)/4);
+      const size_t first=savePage*4;
       if (saveGameSlots.empty()) labelC("No save games found",512,260,1.6f);
-      for (size_t i=0; i<std::min<size_t>(saveGameSlots.size(),4); ++i) {
-        const float y=120+i*78.f; const bool on=i==selectedSaveSlot;
-        if(on){rect(312,y,400,75,.45f,.45f,.45f); rect(320,y+4,110,67,.96f,.70f,.35f);}
-        rect(322,y+6,106,63,.25f,.25f,.25f);
-        label(saveGameSlots[i].c_str(),448,y+26,1.4f);
+      for (size_t row=0; row<4 && first+row<saveGameSlots.size(); ++row) {
+        const size_t index=first+row;
+        const float y=114+row*70.f; const bool on=index==selectedSaveSlot;
+        if(on){rect(312,y,400,66,.45f,.45f,.45f); rect(320,y+4,110,58,.96f,.70f,.35f);}
+        rect(322,y+6,106,54,.25f,.25f,.25f);
+        label(saveGameSlots[index].c_str(),448,y+25,1.25f);
+      }
+      if(pageCount>1) {
+        rect(420,399,72,27,.34f,.34f,.35f); labelC("PREV",456,406,0.85f);
+        rect(532,399,72,27,.34f,.34f,.35f); labelC("NEXT",568,406,0.85f);
+        labelC((std::to_string(savePage+1)+" / "+std::to_string(pageCount)).c_str(),512,406,0.9f,.35f,.35f,.35f);
       }
       label("Close",313,449,1.6f,.45f,.45f,.45f);
       rect(447,450,130,16,.45f,.45f,.45f); labelC("Load",512,448,1.6f);
@@ -621,9 +630,12 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
       if(bottom&&ux>=300&&ux<=390){lobbyPage=0;return;}
       if(bottom&&ux>=447&&ux<=577&&!saveGameSlots.empty()){loadSaveRequested=true;return;}
       if(bottom&&ux>=645&&ux<=730&&!saveGameSlots.empty()){lobbyPage=7;return;}
-      if(ux>=312&&ux<=712&&uy>=120&&uy<432){
-        const size_t row=static_cast<size_t>((uy-120)/78);
-        if(row<saveGameSlots.size())selectedSaveSlot=row;
+      if(uy>=399&&uy<=432&&ux>=420&&ux<=492){if(savePage>0)--savePage;return;}
+      if(uy>=399&&uy<=432&&ux>=532&&ux<=604){const size_t pages=(saveGameSlots.size()+3)/4;if(savePage+1<pages)++savePage;return;}
+      if(ux>=312&&ux<=712&&uy>=114&&uy<394){
+        const size_t row=static_cast<size_t>((uy-114)/70);
+        const size_t index=savePage*4+row;
+        if(row<4&&index<saveGameSlots.size())selectedSaveSlot=index;
       }
       return;
     }
@@ -703,6 +715,7 @@ void removeSaveGameSlot(size_t index){if(index<saveGameSlots.size()){saveGameSlo
 void setSaveGameSlots(const std::vector<std::string>& slots) {
     saveGameSlots = slots;
     selectedSaveSlot = 0;
+    savePage = 0;
 }
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog) {
     browserAssets = assets;
