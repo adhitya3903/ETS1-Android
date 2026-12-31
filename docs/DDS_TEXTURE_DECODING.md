@@ -7,7 +7,7 @@
 - CPU decoding supports the currently recognized legacy DXT1 (including transparent mode), DXT3, DXT5, and selected 24-bit BGR / 32-bit BGRA channel-mask layouts.
 - The top mip is emitted as tightly packed RGBA8 pixels.
 - Asset Browser can select a DDS and show a diagnostic texture preview.
-- The showroom shader accepts UV coordinates and a texture sampler; a texture setter exists.
+- The showroom shader accepts UV coordinates and a texture sampler; a texture setter exists. The current lobby presentation applies a gentle automatic left/right turn to the selected mesh rather than exposing free 360-degree drag rotation.
 
 ## Partial / provisional parsers
 
@@ -18,7 +18,7 @@
 
 ## Not implemented end-to-end
 
-The current code does not yet resolve a real truck's complete PMD material slots through MAT → TOBJ → DDS and bind the resulting textures to the corresponding PMG submeshes. A diagnostic DDS preview or a UV-capable shader does not mean the truck is fully textured. The showroom is an early static-mesh path, not a completed interactive showroom.
+The current code does not yet resolve a real truck's complete PMD material slots through MAT → TOBJ → DDS and bind the resulting textures to the corresponding PMG submeshes. A diagnostic DDS preview or a UV-capable shader does not mean the truck is fully textured. The showroom is an early static-mesh path with automatic left/right presentation, not a completed interactive showroom. Reliable display of the intended truck mesh and per-part texture binding still require validation.
 
 ## Safety and memory limits
 
