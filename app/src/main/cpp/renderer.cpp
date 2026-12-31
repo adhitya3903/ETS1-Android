@@ -7,6 +7,7 @@
 #include <vector>
 #include "scs_asset_catalog.h"
 #include "font_renderer.h"
+#include "frame_stats.h"
 
 namespace ets1 {
 namespace {
@@ -26,6 +27,16 @@ GLint previewPosition=-1, previewUv=-1, previewSampler=-1;
 int dropdownRow=-1;
 float brightness=0.72f;
 const auto launchTime = std::chrono::steady_clock::now();
+FrameStats frameStats;
+
+void drawPerformanceHud() {
+    const std::string value = frameStats.ready()
+        ? "FPS " + std::to_string(frameStats.fps()) + "  " +
+          std::to_string(static_cast<int>(frameStats.averageFrameMs() * 10.0f) / 10.0f) + " MS"
+        : "FPS --  MEASURING";
+    rect(824, 8, 190, 24, .08f, .10f, .12f, .88f);
+    label(value.c_str(), 835, 15, .95f, .78f, .91f, .82f);
+}
 
 void rect(float x,float y,float w,float h,float r,float g,float b,float a=1.f) {
     int left=(int)(x*sx), top=(int)(y*sy);
