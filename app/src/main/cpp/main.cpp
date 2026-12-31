@@ -110,9 +110,11 @@ static void handleCmd(android_app* app, int32_t cmd) {
             assetCatalog = ets1::buildAssetCatalog(gameArchive);
             LOGI("Mounted ETS1 archive: %s (%zu entries)", archivePath.c_str(), gameArchive.entryCount());
             ets1::appendGameLog(storagePaths, "Mounted base.scs successfully");
-            LOGI("Asset catalog: models=%zu textures=%zu textureRefs=%zu materials=%zu definitions=%zu audio=%zu other=%zu",
-                 assetCatalog.models, assetCatalog.textures, assetCatalog.textureRefs,
-                 assetCatalog.materials, assetCatalog.definitions, assetCatalog.audio, assetCatalog.other);
+            LOGI("Asset catalog: pmg=%zu pmd=%zu pma=%zu pmc=%zu ppd=%zu dds=%zu tobj=%zu mat=%zu sii=%zu ogg=%zu other=%zu",
+                 assetCatalog.modelGeometry, assetCatalog.modelDescriptors, assetCatalog.animations,
+                 assetCatalog.collisions, assetCatalog.prefabs, assetCatalog.textures,
+                 assetCatalog.textureRefs, assetCatalog.materials, assetCatalog.definitions,
+                 assetCatalog.audio, assetCatalog.other);
             // Inspect small prefixes of real model entries directly inside base.scs.
             // This is format discovery only; it never extracts full models to storage.
             size_t modelSamples = 0;
@@ -122,7 +124,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
                 std::string extension = entry.name.substr(dot);
                 std::transform(extension.begin(), extension.end(), extension.begin(),
                                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-                if (extension != ".pmg" && extension != ".pmd") continue;
+                if (extension != ".pmg" && extension != ".pmd" && extension != ".pma") continue;
                 std::vector<uint8_t> prefix;
                 std::string modelError;
                 if (!gameArchive.readPrefix(entry.name, 24, prefix, &modelError)) {
@@ -137,11 +139,11 @@ static void handleCmd(android_app* app, int32_t cmd) {
                     if (written <= 0 || static_cast<size_t>(written) >= sizeof(hex) - pos) break;
                     pos += static_cast<size_t>(written);
                 }
-                LOGI("Model probe %s size=%u prefix=%s", entry.name.c_str(), entry.size, hex);
+                LOGI("Asset header probe %s size=%u prefix=%s", entry.name.c_str(), entry.size, hex);
                 ++modelSamples;
                 if (modelSamples >= 8) break;
             }
-            LOGI("Model header probe inspected %zu entries (max 24 bytes each)", modelSamples);
+            LOGI("Model/animation header probe inspected %zu entries (max 24 bytes each)", modelSamples);
             // Diagnostic milestone: decode and upload one real DDS from base.scs.
             // The texture is not yet connected to a visible 3D scene.
             size_t ddsCandidatesChecked = 0;
