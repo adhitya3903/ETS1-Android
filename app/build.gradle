@@ -12,7 +12,7 @@ android {
         applicationId 'com.ets1.mobile.port'
         minSdk 23
         targetSdk 36
-        versionCode 5
+        versionCode 6
         versionName '0.1.4'
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
@@ -33,7 +33,7 @@ android {
             dimension 'deviceApi'
             minSdk 19
             applicationIdSuffix '.kitkat'
-            versionCode 5005
+            versionCode 5006
             versionNameSuffix '-kitkat'
             // KitKat supports only 32-bit ABIs. Excluding 64-bit ABIs also
             // avoids the NDK API-21 minimum imposed on 64-bit native targets.
