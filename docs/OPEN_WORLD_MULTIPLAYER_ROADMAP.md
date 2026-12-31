@@ -1,53 +1,71 @@
-# ETS1 Android — Open-world and multiplayer roadmap
+# Euro Haul Simulator — open-world and multiplayer roadmap
 
 ## Product direction
 
-The first milestone remains a locally playable ETS1-derived driving experience. Open-world exploration, on-foot driver control, and online multiplayer are expansion features; they are not implemented by the current renderer or archive browser.
+The selected architecture is **single-player offline first, with optional online multiplayer later**. Open-world exploration and on-foot driver control are expansion goals. They are not implemented by the current asset browser or renderer.
 
-## Recommended staged architecture
+## Current project baseline
 
-### Stage A — Stable single-player driving core
-- Load and validate the owner's ETS1 asset archive locally.
-- Decode model geometry, materials, texture references, and animation data.
-- Build a world/scene graph with nearby-sector streaming rather than loading the whole map into memory.
-- Implement vehicle physics, camera modes, collision, traffic/navigation, input mapping, and save state.
-- Establish a deterministic simulation tick and separate rendering from simulation.
+- Native Android/C++17/OpenGL ES 2.0 bootstrap and CI builds for Standard and KitKat variants.
+- SCS archive indexing and partial asset catalog/decoder work.
+- Partial static PMG mesh path, PMD material-reference scan, provisional MAT reference scan, and observed TOBJ DDS-path parser.
+- Profile/career storage library exists but is not wired into the full game UI.
+- No complete map/road scene, vehicle physics, traffic, driving controls, or restored career gameplay yet.
+- No multiplayer transport/server implementation.
 
-### Stage B — On-foot driver mode
-- Add a player character controller with walking, turning, collision, and third-person camera.
-- Add enter/exit vehicle state transitions and interaction zones.
-- Reuse vehicle state and world collision so the player cannot walk through trucks or terrain.
-- Add character model/animation loading after the relevant asset formats are understood.
+## Staged architecture
 
-### Stage C — Online co-op
-- Start with a small private-session convoy, not a massive shared world.
-- Use an authoritative server for session membership, vehicle/player transforms, and important gameplay events.
-- Replicate compact state snapshots; interpolate remote players and vehicles locally.
-- Add authentication, reconnect handling, version compatibility, moderation/reporting, and basic anti-cheat.
-- Never trust client-reported money, cargo completion, or collision outcomes.
+### Stage 1 — Asset and showroom completion
+- Validate PMG/PMD/MAT/TOBJ/DDS structures across real ETS1 asset variants.
+- Build a safe material resolver and per-submesh material binding.
+- Finish a stable truck showroom with camera orbit/zoom and low-memory texture budgets.
+- Keep asset inspection separate from the future simulation runtime.
 
-### Stage D — Larger shared world
-- Add region/sector servers, interest management, traffic replication rules, persistence, and load testing.
-- Keep single-player usable offline; online services must not be required to launch the local game.
+### Stage 2 — Career and playable test route
+- Connect profile creation, profile selection and New Game to the port-owned profile store.
+- Define versioned career state and reliable save/restore; do not claim compatibility with original `.sii` saves until implemented and tested.
+- Load a minimal test road/terrain scene.
+- Implement vehicle state, acceleration, braking, steering, collision, camera and touch/controller input.
+- Acceptance: start a new career, spawn a truck, drive on a test road, save, close/reopen and restore the same career state offline.
 
-## Networking design principles
+### Stage 3 — ETS1 world streaming
+- Decode and organize road/map/terrain/prefab/collision assets.
+- Stream nearby sectors rather than loading the entire world.
+- Add traffic/navigation, signs, environment, weather and audio incrementally.
+- Establish deterministic simulation ticks and separate simulation from rendering.
 
-- Keep the core simulation transport-agnostic; networking should be an adapter around simulation state.
-- Prefer UDP-based real-time state transport with reliable delivery for session and gameplay events, or use a proven networking library rather than inventing a protocol.
-- Use server-authoritative ownership and validation for economy-affecting state.
-- Design for mobile data usage, latency, reconnects, and low-end Android CPU/RAM constraints.
+### Stage 4 — On-foot driver mode
+- Add a player character controller with walking, turning, collision and third-person camera.
+- Add enter/exit vehicle transitions and interaction zones.
+- Load character models and animations only after the required asset formats are understood.
+- Reuse world collision so the player cannot walk through trucks or terrain.
 
-## Milestones and acceptance criteria
+### Stage 5 — Optional private online convoy
+- Begin with a small private session, not a massive shared world.
+- Use an authoritative server for membership, vehicle/player transforms and important gameplay events.
+- Replicate compact state snapshots; interpolate remote entities locally.
+- Add authentication, reconnect handling, version compatibility, moderation/reporting and anti-cheat.
+- Never trust client-reported money, cargo completion or collision outcomes.
+- Offline single-player must remain usable when networking is unavailable.
 
-1. **Playable local driving:** a truck can spawn, steer, accelerate, brake, collide, and be followed by a stable camera on a test road.
-2. **On-foot prototype:** player can exit, walk around the truck, and re-enter without losing vehicle state.
-3. **Two-device online test:** two Android devices can join one private session and see each other's smoothed player/vehicle movement.
-4. **Persistent co-op:** session reconnect and server-side save/persistence are reliable.
-5. **Open-world scale-up:** streamed map sectors, traffic, and more players are validated under performance tests.
+### Stage 6 — Larger shared world
+- Add region/sector servers, interest management, traffic replication rules, persistence and load testing.
+- Validate bandwidth, latency, reconnects and low-end Android CPU/RAM constraints.
 
-## Current constraints
+## Networking principles
 
-- The current project is a native Android/OpenGL ES prototype with SCS archive indexing and partial DDS decoding.
-- It does not yet have a completed PMG/PMD model pipeline, full world/map loader, vehicle physics, character controller, server, or multiplayer protocol.
-- Open-world, walking, and online features are architectural targets, not currently working features.
-- Keep proprietary game assets on the owner's device; do not commit base.scs or extracted copyrighted asset bundles to the repository.
+- Keep simulation transport-agnostic; networking is an adapter around simulation state.
+- Prefer a proven UDP-based real-time transport with reliable delivery for session/gameplay events rather than inventing an untested protocol.
+- Server-authoritative validation is required for economy-affecting state.
+- Online services must never be required to launch or continue offline play.
+
+## Acceptance milestones
+
+1. **Showroom:** real truck mesh with correctly resolved per-part textures and stable camera controls.
+2. **Career:** profile creation/selection, New Game, save and restore verified across app restarts.
+3. **Playable route:** truck can spawn, steer, accelerate, brake, collide and be followed by a stable camera on a test road.
+4. **On-foot prototype:** player exits, walks around truck and re-enters while preserving vehicle state.
+5. **Two-device convoy:** two Android devices join a private session and see smoothed remote player/vehicle movement.
+6. **Open-world scale-up:** streamed map sectors, traffic and more players pass performance/load tests.
+
+Proprietary game assets must remain on the owner's device; never commit `base.scs` or extracted copyrighted bundles.

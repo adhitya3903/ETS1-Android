@@ -1,38 +1,61 @@
-# ETS1 Android Native Port
+# Euro Haul Simulator — Android Native Port
 
-Experimental native Android reimplementation foundation targeting the **Euro Truck Simulator (ETS1) 1.3** asset format, subject to lawful access and compatibility research.
+An experimental native Android port/reimplementation project targeting the data formats used by **Euro Truck Simulator 1.3**. The project is not a port of the original Windows executable: it is a new Android runtime being built incrementally.
 
-## Current milestone
+## Current status (31 December 2026)
 
-- Android NativeActivity bootstrap
-- C++17 + Android NDK
-- OpenGL ES 2.0 baseline renderer (broad device compatibility)
-- CMake build
-- GitHub Actions debug APK build
-- Graphics preset selection and startup hardware capability detection
-- Graphics settings persisted in the app-private `graphics.cfg` file
+**Build status:** GitHub Actions run [#225](https://github.com/adhitya3903/ETS1-Android/actions/runs/53000919731) passed. It runs native regression tests and builds/signature-checks both Android variants:
+- Standard: Android 6.0+ (API 23+), application ID `com.ets1.mobile.port`.
+- Legacy KitKat: Android 4.4+ (API 19+), application ID `com.ets1.mobile.port.kitkat`, with legacy ARMv7/x86 ABI targets.
 
-> This repository does not contain proprietary ETS1 game binaries or assets. Supply only game data you are legally entitled to use. This project does not execute the original PC game binary; engine/runtime compatibility must be implemented and validated.
+A successful CI build proves compilation, tests and APK packaging; it does **not** prove full in-game playability on a device.
 
-## Build
+### Implemented foundations
+- NativeActivity bootstrap, C++17, Android NDK, CMake and OpenGL ES 2.0.
+- Branded launcher label: **Euro Haul Simulator**. Package IDs and Android data paths remain stable.
+- SCS ZIP-compatible archive index/reader for Stored and Deflate entries, with bounded reads.
+- Asset catalog/browser for PMG, PMD, PMA, DDS, TOBJ and MAT archive entries.
+- Partial static PMG geometry decoding for the observed supported mesh format.
+- DDS CPU decode for supported legacy DXT1/DXT3/DXT5 and selected uncompressed layouts; DDS diagnostic preview in Asset Browser.
+- PMD material-reference scanning and TOBJ texture-path parsing for the observed signature.
+- Provisional MAT text-reference scanner. Actual MAT variants in a user's complete archive still need validation.
+- UV-aware OpenGL ES showroom shader plumbing and a first static mesh display path. Texture-to-submesh/material binding is not complete.
+- Profile/career storage library with tests. It is not yet wired into the New Game / Load UI.
+- Save-slot listing/deletion UI and frame-time telemetry foundation. Loading a save does not yet restore a career/game world.
+- Graphics settings persistence, lobby audio foundation and offline-first session controller.
 
-Push to `main` to run **Android CI**. Download the `ets1-mobile-port-debug` artifact from the Actions run.
+## What is not playable yet
 
-## Android package and game data
+This is **not yet a complete ETS1 game**. There is no validated end-to-end PMG + PMD + MAT + TOBJ + DDS material pipeline, finished textured truck showroom, road/world loader, vehicle physics, traffic, driving controls, or working career save restoration. The current Asset Browser is a diagnostic catalog/preview tool, not a full model/material editor. Online multiplayer and on-foot exploration are future stages.
 
-- Android application ID: `com.ets1.mobile.port`
-- Game data folder: `Android/data/com.ets1.mobile.port/files/ets1/`
-- Place the user-owned `base.scs` at `Android/data/com.ets1.mobile.port/files/ets1/base.scs`.
+## Game data (BYO data)
+
+The repository and APK do not include proprietary ETS1 game files. Place a copy of game data you are legally entitled to use at:
+
+`Android/data/com.ets1.mobile.port/files/Metadata/base.scs`
+
+For the KitKat build, use its own app-specific directory:
+
+`Android/data/com.ets1.mobile.port.kitkat/files/Metadata/base.scs`
+
+The app reads the archive locally. Do not commit or upload `base.scs`, extracted game assets, personal saves or copyrighted audio to this repository. See [storage layout](docs/ANDROID_STORAGE_LAYOUT.md).
+
+## Build and CI
+
+Push to `main` or run the Android CI workflow manually. The workflow runs native regression tests, builds Standard and KitKat debug APKs, verifies package IDs and signatures, then uploads the `euro-haul-simulator-apks` artifact. Artifacts are temporary (14-day retention); download them from the corresponding Actions run.
+
+## Development roadmap
+
+1. Validate PMD and MAT variants against real archive samples; parse PMD mesh/material slots and resolve MAT → TOBJ → DDS safely.
+2. Bind decoded textures to the correct truck submeshes and finish a stable, camera-controlled 3D showroom.
+3. Connect profile creation/selection and New Game to the profile store; implement a documented, versioned career save/restore path.
+4. Implement a minimal test road scene, vehicle state, input, camera and driving physics — the first true in-game milestone.
+5. Add streamed ETS1 map/road assets, collisions, traffic, audio and robust low-memory handling.
+6. Test Standard and KitKat on physical devices/emulators; profile FPS, memory, thermal behavior and lifecycle recovery.
+7. Add optional private online convoy after offline driving is stable; on-foot mode and larger open-world features come later.
+
+See [graphics](docs/GRAPHICS_SETTINGS.md), [DDS decoding](docs/DDS_TEXTURE_DECODING.md), [storage](docs/ANDROID_STORAGE_LAYOUT.md), and [open-world/multiplayer roadmap](docs/OPEN_WORLD_MULTIPLAYER_ROADMAP.md).
 
 ## Device targets
 
-- Redmi 9T: primary performance target.
-- Redmi 6A: low-end compatibility target.
-
-60 FPS is a profiling goal, not a guarantee. Actual performance depends on device thermals, drivers, scene complexity and implementation.
-
-## Graphics settings
-
-At first startup, the native app reads OpenGL capabilities and estimates a conservative memory budget from physical RAM, then selects a Low, Medium, or High profile. The selected values are saved in the app-private `graphics.cfg` file and loaded on subsequent starts.
-
-The settings model includes Auto Detect, Very Low, Low, Medium, High, Ultra, and Custom, with render scale, texture quality, shadow quality, anti-aliasing, and VSync fields. An in-game settings screen and live application of these values to the renderer are still future work; the current milestone initializes and persists the profile only.
+Low-end compatibility is a design goal, not a guarantee. KitKat APK packaging does not guarantee that every legacy GPU/driver can run the renderer. FPS goals must be validated on actual hardware; no fixed frame rate is promised.

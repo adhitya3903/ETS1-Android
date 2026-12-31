@@ -1,19 +1,37 @@
-# DDS texture decoding milestone
+# DDS and SCS asset pipeline status
 
-The native core now contains a CPU DDS-to-RGBA8 decoder for the legacy DDS layouts accepted by `parseDds`:
+## Implemented
 
-- DXT1 (including the transparent color mode)
-- DXT3 explicit 4-bit alpha
-- DXT5 interpolated alpha
-- 24-bit BGR and 32-bit BGRA layouts matching the parser's accepted channel masks
+- The SCS archive reader indexes ZIP-compatible Stored and Deflate entries and reads individual files on demand.
+- `loadDdsRgba8` reads a named DDS from the mounted archive and sends it through the DDS parser/decoder.
+- CPU decoding supports the currently recognized legacy DXT1 (including transparent mode), DXT3, DXT5, and selected 24-bit BGR / 32-bit BGRA channel-mask layouts.
+- The top mip is emitted as tightly packed RGBA8 pixels.
+- Asset Browser can select a DDS and show a diagnostic texture preview.
+- The showroom shader accepts UV coordinates and a texture sampler; a texture setter exists.
 
-The decoder currently produces the top mip level as tightly packed RGBA8 pixels. It does not yet upload textures to OpenGL, resolve `.tobj` references, parse material definitions, or create GPU texture caches. Those are separate integration steps.
+## Partial / provisional parsers
 
-Safety limits:
-- dimensions are limited to 16384 x 16384;
-- decoded output is limited to 256 MiB per texture;
-- compressed payload length is checked before block decoding.
+- PMG: partial static mesh geometry path for the observed supported format. It is not a complete implementation of every Prism model variant.
+- PMD: scans bounded data for safe, NUL-terminated `.mat` references. It does not yet decode all mesh groups, material slots or submesh mappings.
+- TOBJ: parses the observed `0x70B10A01` signature and a bounded DDS path field. Other variants need samples and tests.
+- MAT: current implementation scans quoted text strings ending in `.tobj`. This is provisional; binary/other MAT variants and actual archive coverage are not yet validated.
 
-DX10 DDS headers, other FourCC codecs, and non-matching uncompressed channel masks remain unsupported. The parser and decoder do not yet prove that every DDS in every ETS1 installation uses one of the supported layouts; real archive sampling and tests are still required.
+## Not implemented end-to-end
 
-Do not put proprietary game assets in the public repository. Tests should use tiny synthetic DDS fixtures generated in the test code.
+The current code does not yet resolve a real truck's complete PMD material slots through MAT → TOBJ → DDS and bind the resulting textures to the corresponding PMG submeshes. A diagnostic DDS preview or a UV-capable shader does not mean the truck is fully textured. The showroom is an early static-mesh path, not a completed interactive showroom.
+
+## Safety and memory limits
+
+- DDS dimensions and decoded output size are bounded by the parser/decoder.
+- Compressed payload lengths are checked before decoding.
+- Unsupported DX10 headers, unrecognized FourCC codecs and unsupported channel masks fail rather than being silently interpreted.
+- Texture caching, per-submesh materials, mip selection and GPU-memory budgeting remain future work.
+
+## Next validation steps
+
+1. Collect small, legally usable sample files from multiple real archive directories without committing proprietary data.
+2. Confirm PMD/MAT/TOBJ structure and versions before broadening parsers.
+3. Add tests for malformed offsets, truncated strings, invalid paths, duplicate references and unsupported variants.
+4. Resolve each material reference against the archive with safe normalized paths.
+5. Decode textures off the render thread, upload on the GL thread, and bind by submesh/material slot.
+6. Measure CPU decode time, GPU upload cost, texture memory and frame time on low-RAM Android devices.

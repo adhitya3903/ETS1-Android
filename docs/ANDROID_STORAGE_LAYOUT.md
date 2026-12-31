@@ -1,26 +1,38 @@
-# ETS1 Android user storage
+# Euro Haul Simulator — Android storage layout
 
-The app creates this layout under Android's app-specific files directory:
+The app uses the Android app-specific files directory. The exact root is provided by Android and differs between the Standard and KitKat application IDs.
 
 ```text
 files/
 ├── Documents/
-│   ├── save/
-│   ├── mod/
-│   ├── music/
-│   ├── screenshot/
-│   └── config.cfg
+│   ├── save/          # save-slot directory (UI can list/delete entries)
+│   ├── mod/           # reserved for future mod support
+│   ├── music/         # reserved for user music
+│   ├── screenshot/    # reserved for screenshots
+│   └── config.cfg     # UI/config data as implemented by the current build
 ├── Metadata/
-│   └── base.scs
+│   └── base.scs       # user-supplied game archive
 └── Others/
-    └── eurotrucks.log
+    └── eurotrucks.log # runtime diagnostics
 ```
 
-- Put the owned ETS1 `base.scs` archive in `Metadata/base.scs`.
-- User save slots will be handled in `Documents/save` in a later milestone.
-- Custom music belongs in `Documents/music`. MP3 and OGG playback still needs an audio decoder/player integration; creating the folder does not mean playback is implemented yet.
-- Runtime diagnostics are appended to `Others/eurotrucks.log`.
-- The current graphics settings are stored as `Documents/config.cfg`.
-- `controls.def` will be added when Android control mapping is implemented, rather than creating an empty misleading file now.
+## Game archive
 
-Do not upload `base.scs`, personal save data, or user music to the GitHub repository.
+- Standard build: `Android/data/com.ets1.mobile.port/files/Metadata/base.scs`.
+- KitKat build: `Android/data/com.ets1.mobile.port.kitkat/files/Metadata/base.scs`.
+- The archive is opened locally; the APK does not bundle proprietary ETS1 data.
+- Use only game data you are legally entitled to use. Do not upload `base.scs`, extracted assets, save files or user music to GitHub.
+
+The reader indexes ZIP-compatible SCS archives and supports Stored and Deflate entries. Unsupported archive variants (including ZIP64/multi-disk layouts) may be rejected.
+
+## Saves and profiles
+
+The native profile-store library can create/list/select profiles and write/read its own versioned career-state format. That format is **not** a decoder for the original ETS1 `.sii` saves. The current UI can enumerate and delete save-slot directories, but the Load action does not yet restore an in-game career/world. Profile storage still needs to be connected to New Game, profile selection and the UI save/load flow.
+
+## Other folders
+
+- `Others/eurotrucks.log` contains runtime diagnostics and asset-loading messages.
+- `Documents/mod`, `Documents/music`, and `Documents/screenshot` are directory foundations; their complete user-facing workflows are not implemented.
+- Do not assume that creating a directory means its related feature is finished.
+
+Android 11 and newer restrict access to many `Android/data` directories. Use an authorized file manager or USB transfer method supported by the device.
