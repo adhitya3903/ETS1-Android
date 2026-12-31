@@ -392,7 +392,7 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(lobbyPage==2){
-      if(uy>=165&&uy<405&&!saveGameSlots.empty()){
+      if(uy>=175&&uy<405&&!saveGameSlots.empty()){
         const size_t row=static_cast<size_t>((uy-175)/32);
         if(row<saveGameSlots.size()&&row<7)selectedSaveSlot=row;
         return;
