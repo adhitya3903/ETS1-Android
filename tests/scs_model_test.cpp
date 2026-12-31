@@ -48,7 +48,7 @@ int main(){
  {std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<const char*>(zip.data()),static_cast<std::streamsize>(zip.size()));}
  ets1::ScsArchive archive;std::string error;ets1::StaticMesh mesh;
  bool ok=archive.open(path,&error)&&ets1::loadPmgStaticMesh(archive,"vehicle/test/model.pmg",mesh,&error);
- ok=ok&&mesh.positions.size()==9&&mesh.indices.size()==3&&mesh.indices[2]==2&&mesh.positions[3]==1.f;
+ ok=ok&&mesh.positions.size()==9&&mesh.indices.size()==3&&mesh.indices[2]==2&&mesh.positions[3]==1.f&&mesh.sections.size()==1&&mesh.sections[0].firstIndex==0&&mesh.sections[0].indexCount==3&&mesh.sections[0].pieceIndex==0;
  archive.close();std::remove(path);
  if(!ok)std::cerr<<"PMG parser test failed: "<<error<<'\n';
  else std::cout<<"PMG 0x14 static geometry test passed\n";
