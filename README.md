@@ -4,7 +4,7 @@ An experimental native Android port/reimplementation project targeting the data 
 
 ## Current status (31 December 2026)
 
-**Build status:** GitHub Actions run [#225](https://github.com/adhitya3903/ETS1-Android/actions/runs/53000919731) passed. It runs native regression tests and builds/signature-checks both Android variants:
+**Build status:** GitHub Actions run [#227](https://github.com/adhitya3903/ETS1-Android/actions/runs/53002641755) passed. It runs native regression tests and builds/signature-checks both Android variants:
 - Standard: Android 6.0+ (API 23+), application ID `com.ets1.mobile.port`.
 - Legacy KitKat: Android 4.4+ (API 19+), application ID `com.ets1.mobile.port.kitkat`, with legacy ARMv7/x86 ABI targets.
 
@@ -19,7 +19,7 @@ A successful CI build proves compilation, tests and APK packaging; it does **not
 - DDS CPU decode for supported legacy DXT1/DXT3/DXT5 and selected uncompressed layouts; DDS diagnostic preview in Asset Browser.
 - PMD material-reference scanning and TOBJ texture-path parsing for the observed signature.
 - Provisional MAT text-reference scanner. Actual MAT variants in a user's complete archive still need validation.
-- UV-aware OpenGL ES showroom shader plumbing and a first static mesh display path. Texture-to-submesh/material binding is not complete.
+- UV-aware OpenGL ES showroom shader and a first static mesh display path. The model is presented with a gentle automatic left/right showroom turn (not free 360-degree camera control). Texture-to-submesh/material binding is not complete.
 - Profile/career storage library with tests. It is not yet wired into the New Game / Load UI.
 - Save-slot listing/deletion UI and frame-time telemetry foundation. Loading a save does not yet restore a career/game world.
 - Graphics settings persistence, lobby audio foundation and offline-first session controller.
@@ -47,7 +47,7 @@ Push to `main` or run the Android CI workflow manually. The workflow runs native
 ## Development roadmap
 
 1. Validate PMD and MAT variants against real archive samples; parse PMD mesh/material slots and resolve MAT → TOBJ → DDS safely.
-2. Bind decoded textures to the correct truck submeshes and finish a stable, camera-controlled 3D showroom.
+2. Verify the real truck mesh displays reliably, bind decoded textures to the correct truck submeshes, and polish the automatic left/right showroom presentation. Reserve free 360-degree camera control for gameplay.
 3. Connect profile creation/selection and New Game to the profile store; implement a documented, versioned career save/restore path.
 4. Implement a minimal test road scene, vehicle state, input, camera and driving physics — the first true in-game milestone.
 5. Add streamed ETS1 map/road assets, collisions, traffic, audio and robust low-memory handling.
