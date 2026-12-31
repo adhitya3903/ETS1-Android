@@ -21,6 +21,7 @@ AssetCatalog browserCatalog;
 size_t browserPage=0;
 
 bool dropdownOpen=false;
+bool quitRequested=false;
 GLuint previewTexture=0;
 GLuint previewProgram=0;
 GLint previewPosition=-1, previewUv=-1, previewSampler=-1;
@@ -257,13 +258,22 @@ void drawFrame(const GraphicsSettings& s) {
         return;
     }
     if (lobbyPage == 4 || lobbyPage == 5) {
-      rect(280,205,464,175,.78f,.78f,.77f);
-      rect(290,215,444,155,.96f,.96f,.95f);
-      label(lobbyPage==4?"QUIT GAME":"NEW GAME",425,250,1.8f,.25f,.25f,.25f);
-      label(lobbyPage==4?"EXIT ACTION NOT CONNECTED":"GAME STARTUP NOT READY",350,280,1.0f,.45f,.45f,.45f);
-      label("BACK",470,325,1.5f,.95f,.55f,.08f);
-        drawPerformanceHud();
-        return;
+      // ETS1-style modal confirmation over the showroom lobby.
+      rect(0,0,1024,600,.10f,.12f,.14f,.36f);
+      rect(245,125,534,350,.82f,.82f,.81f);
+      rect(255,135,514,330,.98f,.98f,.97f);
+      rect(255,135,514,34,.68f,.68f,.67f);
+      label(lobbyPage==4?"CONFIRMATION":"NEW GAME",440,146,1.55f,.92f,.57f,.12f);
+      label("EURO TRUCK",405,205,2.0f,1.0f,.61f,.02f);
+      label("SIMULATOR",430,240,1.45f,.72f,.08f,.10f);
+      label(lobbyPage==4?"Are you sure you want to exit the game?":"Start a new ETS1 profile?",330,300,1.15f,.22f,.22f,.22f);
+      rect(290,390,170,38,.28f,.28f,.29f);
+      rect(565,390,170,38,.28f,.28f,.29f);
+      label(lobbyPage==4?"YES":"CONTINUE",345,403,1.25f,.96f,.96f,.96f);
+      label("NO",640,403,1.25f,.96f,.96f,.96f);
+      if(lobbyPage==5) label("Driving core is still under development.",330,345,1.0f,.58f,.40f,.20f);
+      drawPerformanceHud();
+      return;
     }
     glClearColor(.84f,.84f,.82f,1); glClear(GL_COLOR_BUFFER_BIT);
     // PC-inspired translucent options window, with safe margins for portrait and landscape.
@@ -361,7 +371,16 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(lobbyPage==2 || lobbyPage==3){if(uy>420 || uy<80)lobbyPage=0;return;}
-    if(lobbyPage==4 || lobbyPage==5){if(uy>285){lobbyPage=0;}return;}
+    if(lobbyPage==4){
+      if(uy>=380&&uy<=440&&ux>=280&&ux<=470){quitRequested=true;return;}
+      if(uy>=380&&uy<=440&&ux>=550&&ux<=750){lobbyPage=0;return;}
+      return;
+    }
+    if(lobbyPage==5){
+      if(uy>=380&&uy<=440&&ux>=550&&ux<=750){lobbyPage=0;return;}
+      if(uy>=380&&uy<=440&&ux>=280&&ux<=470){lobbyPage=0;return;}
+      return;
+    }
     if(lobbyPage==1 && uy>=530 && ux<150){lobbyPage=0;return;}
     if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;return;}
     if (selectedTab == 3) {
@@ -403,5 +422,6 @@ void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCata
     if (pageCount == 0) browserPage = 0;
     else if (browserPage >= pageCount) browserPage = pageCount - 1;
 }
+bool consumeQuitRequest(){const bool requested=quitRequested;quitRequested=false;return requested;}
 void shutdownRenderer(){shutdownTextRenderer();if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
 }
