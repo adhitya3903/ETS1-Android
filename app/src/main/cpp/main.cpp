@@ -180,7 +180,13 @@ static void destroyEgl() {
 }
 
 static void handleCmd(android_app* app, int32_t cmd) {
-    if (cmd == APP_CMD_INIT_WINDOW && app->window) {
+    if ((cmd == APP_CMD_CONFIG_CHANGED || cmd == APP_CMD_WINDOW_RESIZED) &&
+        app->window && display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
+        const int width = ANativeWindow_getWidth(app->window);
+        const int height = ANativeWindow_getHeight(app->window);
+        ets1::resizeRenderer(width, height);
+        LOGI("Display resized: %dx%d", width, height);
+    } else if (cmd == APP_CMD_INIT_WINDOW && app->window) {
         if (!initEgl(app->window)) {
             LOGE("EGL initialization failed");
             return;
