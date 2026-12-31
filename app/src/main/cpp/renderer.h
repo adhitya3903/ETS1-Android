@@ -1,5 +1,6 @@
 #pragma once
 #include "graphics_settings.h"
+#include "scs_model.h"
 #include <android/asset_manager.h>
 #include "scs_asset_catalog.h"
 #include <string>
@@ -11,6 +12,7 @@ void resizeRenderer(int width, int height);
 void drawFrame(const GraphicsSettings& settings);
 void handleTouch(float x, float y, int action, GraphicsSettings& settings);
 void setDiagnosticTexture(unsigned int texture);
+void setLobbyModel(const StaticMesh& mesh);
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog);
 void setSaveGameSlots(const std::vector<std::string>& slots);
 void setLogoFile(const char* path);
