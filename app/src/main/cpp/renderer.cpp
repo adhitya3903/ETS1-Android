@@ -70,6 +70,17 @@ void dropdown(float x,float y,float w,const char* value) {
 void slider(float x,float y,float w,float value) {
     rect(x,y,w,5,.84f,.84f,.84f); rect(x+value*w-5,y-5,10,15,.78f,.78f,.78f);
 }
+Preset nextPreset(Preset current) {
+    switch (current) {
+        case Preset::Auto: return Preset::VeryLow;
+        case Preset::VeryLow: return Preset::Low;
+        case Preset::Low: return Preset::Medium;
+        case Preset::Medium: return Preset::High;
+        case Preset::High: return Preset::Ultra;
+        case Preset::Ultra: return Preset::Custom;
+        case Preset::Custom: default: return Preset::Auto;
+    }
+}
 }
 bool initRenderer(){
  glDisable(GL_DEPTH_TEST);
@@ -243,7 +254,9 @@ void drawFrame(const GraphicsSettings& s) {
     const float tabX[]={105,255,405,595,735};
     for(int i=0;i<5;i++){rect(tabX[i],480, i==2?145: i==4?155:135,34,selectedTab==i?.27f:.34f,selectedTab==i?.27f:.34f,selectedTab==i?.28f:.35f);label(tabs[i],tabX[i]+10,492,1.15f);}
     if(selectedTab==0){
-      label("RESOLUTION",85,110,1.45f); dropdown(315,102,190,"AUTO");
+      label("RENDER SCALE",85,110,1.45f);
+      const std::string scaleLabel = std::to_string(s.renderScalePercent) + "%";
+      dropdown(315,102,190,scaleLabel.c_str());
       label("VSYNC",85,150,1.45f); rect(315,145,20,20,.18f,.18f,.18f); if(s.vsync)rect(319,149,12,12,.82f,.82f,.82f);
       label("ANTIALIASING MODE",85,190,1.35f); dropdown(315,182,190,s.antiAliasing?"2X":"OFF");
       label("BRIGHTNESS",85,230,1.45f); slider(315,240,360,brightness);
@@ -251,7 +264,7 @@ void drawFrame(const GraphicsSettings& s) {
       label("TEXTURE QUALITY",85,310,1.45f); dropdown(315,302,190,s.textureQuality>=2?"HIGH":s.textureQuality?"NORMAL":"LOW");
       label("ANISOTROPIC FILTERING",85,350,1.25f); slider(315,360,360,.5f);
       label("GRAPHICS PRESET",85,400,1.35f);
-      const char* preset=presetName(s.preset); label(preset,315,400,1.45f,.98f,.78f,.38f);
+      dropdown(315,392,190,presetName(s.preset));
       rect(315,430,120,25,.28f,.28f,.29f); label("APPLY",345,438,1.2f);
       rect(450,430,120,25,.28f,.28f,.29f); label("DEFAULTS",463,438,1.0f);
     } else {
@@ -307,14 +320,21 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     if(lobbyPage==1 && uy>=530 && ux<150){lobbyPage=0;return;}
     if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;return;}
     if(selectedTab!=0)return;
-    if(ux>=315&&ux<=505&&uy>=102&&uy<=128){s.renderScalePercent=s.renderScalePercent>=100?75:100;s.preset=Preset::Custom;}
+    if(ux>=315&&ux<=505&&uy>=102&&uy<=128){
+      if(s.renderScalePercent<75)s.renderScalePercent=75;
+      else if(s.renderScalePercent<100)s.renderScalePercent=100;
+      else if(s.renderScalePercent<125)s.renderScalePercent=125;
+      else s.renderScalePercent=50;
+      s.preset=Preset::Custom;
+    }
     else if(ux>=315&&ux<=355&&uy>=140&&uy<=170){s.vsync=!s.vsync;s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=505&&uy>=182&&uy<=208){s.antiAliasing=s.antiAliasing?0:1;s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=675&&uy>=225&&uy<=255){brightness=std::max(0.f,std::min(1.f,(ux-315)/360.f));s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=505&&uy>=262&&uy<=288){s.shadowQuality=(s.shadowQuality+1)%4;s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=505&&uy>=302&&uy<=328){s.textureQuality=(s.textureQuality+1)%4;s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=675&&uy>=345&&uy<=375){s.renderScalePercent=50+(int)((ux-315)/360*100);s.preset=Preset::Custom;}
-    else if(ux>=315&&ux<=440&&uy>=430&&uy<=460){/* Apply is persisted by activity layer. */}
+    else if(ux>=315&&ux<=505&&uy>=392&&uy<=420){s=makePreset(nextPreset(s.preset),detectDeviceCapabilities());}
+    else if(ux>=315&&ux<=440&&uy>=430&&uy<=460){/* Settings are saved by the activity layer after each touch. */}
     else if(ux>=450&&ux<=575&&uy>=430&&uy<=460){s=makePreset(Preset::Auto,detectDeviceCapabilities());}
 }
 std::string takeSelectedAssetPath() {
