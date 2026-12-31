@@ -150,7 +150,7 @@ void savePrefs(){
   if(prefsPath.empty())return;
   if(FILE* f=std::fopen(prefsPath.c_str(),"w")){for(int v:gp)std::fprintf(f,"%d ",v);std::fprintf(f,"%f",brightness);std::fclose(f);}
 }
-void loadUiPrefs(const std::string& path){
+void loadUiPrefsImpl(const std::string& path){
   prefsPath=path;
   if(FILE* f=std::fopen(path.c_str(),"r")){
     int v[6]; float b;
@@ -223,6 +223,7 @@ Preset nextPreset(Preset current) {
     }
 }
 }
+void loadUiPrefs(const std::string& path){ loadUiPrefsImpl(path); }
 bool initRenderer(AAssetManager* assetManager){
  glDisable(GL_DEPTH_TEST);
  const char* vs="attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv; void main(){ gl_Position=vec4(aPos,0.0,1.0); vUv=aUv; }";
