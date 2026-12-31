@@ -9,6 +9,7 @@
 #include "font_renderer.h"
 #include "frame_stats.h"
 #include "png_asset_texture.h"
+#include <android/log.h>
 
 namespace ets1 {
 namespace {
