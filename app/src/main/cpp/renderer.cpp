@@ -540,7 +540,6 @@ void drawScene(const GraphicsSettings& s) {
       text("Reverse stereo",214,217); check(217,s.reverseStereo);
       text("Sound effects",214,248); check(248,s.soundEffectsEnabled);
       text("Music",214,280); check(280,s.musicEnabled);
-      text("Audio playback is not connected yet.",214,343);
     } else if(selectedTab==4){
       const char* names[]={"Language","Transmission","Gauges","Interior mirrors","Fatigue simulation","Tutorial"};
       for(int i=0;i<6;i++){text(names[i],214,123+i*31.f); drop(443,123+i*31.f,190,GP[i][gp[i]]);}
