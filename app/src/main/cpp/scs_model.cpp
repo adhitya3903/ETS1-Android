@@ -61,7 +61,7 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
     if(stride==0 || stride>256) return true;
     const size_t vertexBytes=stride*static_cast<size_t>(verts);
     const size_t oldVertexCount=mesh.positions.size()/3;
-    if(oldVertexCount+static_cast<size_t>(verts)>1000000) {fail(error,"PMG vertex count exceeds safety limit");return false;}
+    if(oldVertexCount+static_cast<size_t>(verts)>65535) {fail(error,"PMG mesh exceeds the 16-bit OpenGL ES 2 index limit");return false;}
 
     const size_t vPool=v14?vertexPool:geometryPool;
     const size_t vSize=v14?vertexPoolSize:geometryPoolSize;
