@@ -34,7 +34,8 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
                  size_t geometryPool, size_t geometryPoolSize,
                  size_t uvPool, size_t uvPoolSize,
                  size_t trianglePool, size_t trianglePoolSize,
-                 StaticMesh& mesh, std::string* error) {
+                 StaticMesh& mesh, std::string* error, uint32_t pieceIndex) {
+    const size_t firstIndex = mesh.indices.size();
     const int32_t edges=i32(b,piece);
     const int32_t verts=i32(b,piece+4);
     if(edges<3 || edges%3!=0 || verts<3 || verts>1000000) return true;
@@ -111,6 +112,8 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
             mesh.indices.push_back(static_cast<uint16_t>(oldVertexCount+index));
         }
     }
+    const size_t added = mesh.indices.size() - firstIndex;
+    if (added != 0) mesh.sections.push_back({static_cast<uint32_t>(firstIndex), static_cast<uint32_t>(added), pieceIndex});
     return true;
 }
 } // namespace
@@ -141,7 +144,7 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
             if(!appendPiece(b,static_cast<size_t>(pieceOffset)+static_cast<size_t>(i)*100,true,
                 static_cast<size_t>(vertexOffset),static_cast<size_t>(vertexSize),
                 static_cast<size_t>(indexOffset),static_cast<size_t>(indexSize),
-                0,0,0,0,0,0,mesh,error)) return false;
+                0,0,0,0,0,0,mesh,error,static_cast<uint32_t>(i))) return false;
         }
     } else if(version==0x506d6713u) {
         if(b.size()<116) {fail(error,"PMG 0x13 header is truncated");return false;}
@@ -161,7 +164,7 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
             if(!appendPiece(b,static_cast<size_t>(pieceOffset)+static_cast<size_t>(i)*104,false,
                 0,0,0,0,static_cast<size_t>(geometryOffset),static_cast<size_t>(geometrySize),
                 static_cast<size_t>(uvOffset),static_cast<size_t>(uvSize),
-                static_cast<size_t>(triangleOffset),static_cast<size_t>(triangleSize),mesh,error)) return false;
+                static_cast<size_t>(triangleOffset),static_cast<size_t>(triangleSize),mesh,error,static_cast<uint32_t>(i))) return false;
         }
     } else {
         fail(error,"Unsupported PMG version (expected 0x13 or 0x14)");
