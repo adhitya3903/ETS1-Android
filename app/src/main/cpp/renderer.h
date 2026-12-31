@@ -14,6 +14,7 @@ void handleTouch(float x, float y, int action, GraphicsSettings& settings);
 void setDiagnosticTexture(unsigned int texture);
 void setLobbyModel(const StaticMesh& mesh);
 void setLobbyMaterialTexture(unsigned int texture);
+void setLobbyMaterialTextures(const std::vector<unsigned int>& texturesByPiece);
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog);
 void setSaveGameSlots(const std::vector<std::string>& slots);
 void setLogoFile(const char* path);

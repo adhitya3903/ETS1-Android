@@ -63,6 +63,14 @@ int main() {
         return 1;
     }
 
+    const std::string unquoted = "texture_path /vehicle/truck/test/cabin.tobj";
+    const std::vector<uint8_t> unquotedBytes(unquoted.begin(), unquoted.end());
+    if (!ets1::parseMatTextureReferences(unquotedBytes, tobjs, &error) ||
+        tobjs.size() != 1 || tobjs[0] != "/vehicle/truck/test/cabin.tobj") {
+        std::cerr << "MAT unquoted path test failed: " << error << '\n';
+        return 1;
+    }
+
     const std::string bad = "source : \"../../escape.tobj\"";
     const std::vector<uint8_t> invalid(bad.begin(), bad.end());
     if (ets1::parseMatTextureReferences(invalid, tobjs, nullptr)) {

@@ -51,6 +51,7 @@ GLuint rectProgram=0;
 GLuint lobbyVertexBuffer=0, lobbyIndexBuffer=0, lobbyModelProgram=0;
 GLint lobbyPosition=-1, lobbyNormal=-1, lobbyUv=-1, lobbyMvp=-1, lobbyModelUniform=-1, lobbySampler=-1, lobbyHasTexture=-1;
 GLuint lobbyMaterialTexture=0;
+std::vector<GLuint> lobbyMaterialTextures;
 GLsizei lobbyIndexCount=0;
 std::vector<StaticMeshSection> lobbySubmeshes;
 float lobbyCenter[3]={0,0,0};
@@ -122,8 +123,8 @@ void drawLobbyModel(){
     glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glClear(GL_DEPTH_BUFFER_BIT);
     glUseProgram(lobbyModelProgram);glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
     glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,model);
-    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,lobbyMaterialTexture);
-    glUniform1i(lobbySampler,0);glUniform1f(lobbyHasTexture,lobbyMaterialTexture?1.f:0.f);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(lobbySampler,0);
     glBindBuffer(GL_ARRAY_BUFFER,lobbyVertexBuffer);
     glEnableVertexAttribArray(static_cast<GLuint>(lobbyPosition));
     glEnableVertexAttribArray(static_cast<GLuint>(lobbyNormal));glEnableVertexAttribArray(static_cast<GLuint>(lobbyUv));
@@ -135,6 +136,10 @@ void drawLobbyModel(){
     // per-piece material binding; never merge away the original piece boundaries.
     for(const auto& section:lobbySubmeshes){
         if(section.indexCount==0 || section.firstIndex+section.indexCount>static_cast<uint32_t>(lobbyIndexCount)) continue;
+        const GLuint pieceTexture = section.pieceIndex < lobbyMaterialTextures.size()
+            ? lobbyMaterialTextures[section.pieceIndex] : lobbyMaterialTexture;
+        glBindTexture(GL_TEXTURE_2D,pieceTexture);
+        glUniform1f(lobbyHasTexture,pieceTexture ? 1.f : 0.f);
         glDrawElements(GL_TRIANGLES,static_cast<GLsizei>(section.indexCount),GL_UNSIGNED_SHORT,
             reinterpret_cast<const void*>(static_cast<uintptr_t>(section.firstIndex)*sizeof(uint16_t)));
     }
@@ -369,6 +374,13 @@ void setLobbyModel(const StaticMesh& mesh){
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
 void setLobbyMaterialTexture(unsigned int texture){lobbyMaterialTexture=(GLuint)texture;}
+void setLobbyMaterialTextures(const std::vector<unsigned int>& texturesByPiece){
+    lobbyMaterialTextures.clear();
+    lobbyMaterialTextures.reserve(texturesByPiece.size());
+    for (unsigned int texture : texturesByPiece) lobbyMaterialTextures.push_back(static_cast<GLuint>(texture));
+    if (!lobbyMaterialTextures.empty() && lobbyMaterialTextures[0] != 0)
+        lobbyMaterialTexture = lobbyMaterialTextures[0];
+}
 void drawTexturePreviewAt(float x,float y,float w,float h){
  if(!previewTexture || !previewProgram || previewPosition<0 || previewUv<0 || previewSampler<0)return;
  const float x0=x*sx,x1=(x+w)*sx,y0=y*sy,y1=(y+h)*sy;
@@ -754,5 +766,5 @@ void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCata
     else if (browserPage >= pageCount) browserPage = pageCount - 1;
 }
 bool consumeQuitRequest(){const bool requested=quitRequested;quitRequested=false;return requested;}
-void shutdownRenderer(){lobbyMaterialTexture=0;if(lobbyVertexBuffer){glDeleteBuffers(1,&lobbyVertexBuffer);lobbyVertexBuffer=0;}if(lobbyIndexBuffer){glDeleteBuffers(1,&lobbyIndexBuffer);lobbyIndexBuffer=0;}if(lobbyModelProgram){glDeleteProgram(lobbyModelProgram);lobbyModelProgram=0;}lobbyModelReady=false;lobbyIndexCount=0;if(logoTexture){glDeleteTextures(1,&logoTexture);logoTexture=0;}if(rectProgram){glDeleteProgram(rectProgram);rectProgram=0;}shutdownTextRenderer();if(hachirokuSplashTexture){glDeleteTextures(1,&hachirokuSplashTexture);hachirokuSplashTexture=0;}if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
+void shutdownRenderer(){lobbyMaterialTexture=0;lobbyMaterialTextures.clear();if(lobbyVertexBuffer){glDeleteBuffers(1,&lobbyVertexBuffer);lobbyVertexBuffer=0;}if(lobbyIndexBuffer){glDeleteBuffers(1,&lobbyIndexBuffer);lobbyIndexBuffer=0;}if(lobbyModelProgram){glDeleteProgram(lobbyModelProgram);lobbyModelProgram=0;}lobbyModelReady=false;lobbyIndexCount=0;if(logoTexture){glDeleteTextures(1,&logoTexture);logoTexture=0;}if(rectProgram){glDeleteProgram(rectProgram);rectProgram=0;}shutdownTextRenderer();if(hachirokuSplashTexture){glDeleteTextures(1,&hachirokuSplashTexture);hachirokuSplashTexture=0;}if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
 }

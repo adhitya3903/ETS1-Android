@@ -27,22 +27,32 @@ bool parsePmdMaterialReferences(const std::vector<uint8_t>& b,PmdMaterialReferen
 bool parseMatTextureReferences(const std::vector<uint8_t>& b,std::vector<std::string>& out,std::string* error){
  if(b.empty()||b.size()>4u*1024u*1024u){fail(error,"MAT size is outside supported bounds");return false;}
  std::vector<std::string> parsed;
- // MAT is a text material definition. Only quoted, complete .tobj paths are accepted.
+ // MAT files can contain binary metadata around printable asset paths. Scan
+ // bounded printable tokens rather than requiring a quoted text-only layout.
  size_t p=0;
  while(p<b.size()){
-  while(p<b.size()&&b[p]!='"')++p;
-  if(p==b.size())break;
-  const size_t start=++p;
-  while(p<b.size()&&b[p]!='"'&&p-start<=4096)++p;
-  if(p==b.size())break;
-  if(p-start<=4096){
-   std::string candidate(reinterpret_cast<const char*>(b.data()+start),p-start);
-   if(safePath(candidate,".tobj"))parsed.push_back(std::move(candidate));
-  }
-  ++p;
+  while(p<b.size() && (b[p]<0x21 || b[p]>0x7e)) ++p;
+  const size_t start=p;
+  while(p<b.size() && b[p]>=0x21 && b[p]<=0x7e && b[p]!='"' && b[p]!='\'' &&
+        b[p]!='{' && b[p]!='}' && b[p]!=',' && b[p]!=';') ++p;
+  if(p>start && p-start<=4096){
+   std::string token(reinterpret_cast<const char*>(b.data()+start),p-start);
+   const std::string tokenLower=lower(token);
+   const size_t suffix=tokenLower.find(".tobj");
+   if(suffix!=std::string::npos){
+    const size_t firstSlash=token.find_first_of("/\\");
+    if(firstSlash!=std::string::npos){
+     const size_t pathEnd=suffix+5;
+     if(firstSlash<pathEnd){
+      std::string candidate=token.substr(firstSlash,pathEnd-firstSlash);
+      if(safePath(candidate,".tobj")) parsed.push_back(std::move(candidate));
+     }
+    }
+   }
+  } else if(p==start) ++p;
  }
- { std::unordered_set<std::string> seen; std::vector<std::string> ordered; for (auto& item : parsed) if (seen.insert(item).second) ordered.push_back(std::move(item)); parsed=std::move(ordered); }
- if(parsed.empty()){fail(error,"No quoted .tobj references found in MAT");return false;}
+ { std::unordered_set<std::string> seen; std::vector<std::string> ordered; for (auto& item : parsed) if (seen.insert(lower(item)).second) ordered.push_back(std::move(item)); parsed=std::move(ordered); }
+ if(parsed.empty()){fail(error,"No safe .tobj path strings found in MAT");return false;}
  out=std::move(parsed);return true;
 }
 bool parseTobjTexturePath(const std::vector<uint8_t>& b,std::string& path,std::string* error){
