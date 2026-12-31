@@ -3,13 +3,19 @@
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <string>
+#include <vector>
+#include "scs_asset_catalog.h"
 
 namespace ets1 {
 namespace {
 int screenW=1, screenH=1;
 float sx=1.f, sy=1.f;
 int selectedTab=0;
-int lobbyPage=0; // 0 lobby, 1 options, 2 load-game panel, 3 credits, 4 confirmation
+int lobbyPage=0; // 0 lobby, 1 options, 2 load-game panel, 3 credits, 4 confirmation, 5 new game, 6 asset browser
+std::vector<std::string> browserAssets;
+AssetCatalog browserCatalog;
+size_t browserPage=0;
 
 bool dropdownOpen=false;
 GLuint previewTexture=0;
@@ -133,8 +139,20 @@ void drawFrame(const GraphicsSettings& s) {
       label("SIMULATOR",442,92,1.8f,.72f,.08f,.10f);
       // Temporary stage marker: no fake 3D truck is drawn while the real game model
       // loader is still being built.
-      label("ETS1 TRUCK SHOWROOM",365,270,1.5f,.58f,.58f,.57f);
-      label("3D ASSET PIPELINE NEXT",370,300,1.15f,.72f,.55f,.30f);
+      // The showroom workbench displays a real decoded DDS when available.
+      // A PMG/PMD decoder is still required before drawing the actual truck mesh.
+      rect(350,155,324,245,.90f,.90f,.89f);
+      rect(360,165,304,225,.98f,.98f,.97f);
+      label("TRUCK SHOWROOM",405,175,1.5f,.42f,.42f,.40f);
+      if (previewTexture) {
+        rect(385,210,250,145,.12f,.13f,.15f);
+        drawTexturePreview();
+      } else {
+        label("WAITING FOR GAME TEXTURE",390,255,1.1f,.55f,.55f,.53f);
+      }
+      label("MODEL MESH DECODER IN PROGRESS",365,370,1.0f,.72f,.55f,.30f);
+      rect(805,28,180,34,.25f,.30f,.35f);
+      label("ASSET BROWSER",820,39,1.1f,.98f,.82f,.52f);
       const char* menu[]={"NEW GAME","LOAD GAME","OPTIONS","CREDITS","QUIT GAME"};
       const float mx[]={45,225,445,655,850};
       const float mw[]={145,165,130,125,145};
@@ -144,6 +162,44 @@ void drawFrame(const GraphicsSettings& s) {
       }
       label("SCS SOFTWARE",445,555,1.0f,.45f,.45f,.44f);
       label("1.3",950,566,1.0f,.95f,.62f,.12f);
+      return;
+    }
+    if (lobbyPage == 6) {
+      rect(0,0,1024,600,.94f,.94f,.93f);
+      rect(28,24,968,552,.99f,.99f,.98f);
+      label("ETS1 ASSET BROWSER",55,45,2.0f,.85f,.53f,.12f);
+      label("READING BASE SCS DIRECTLY - NO FULL EXTRACTION",55,78,1.0f,.38f,.38f,.38f);
+      rect(48,110,480,410,.78f,.78f,.77f);
+      rect(56,118,464,394,.91f,.91f,.90f);
+      label("MODEL AND TEXTURE FILES",72,130,1.2f,.30f,.30f,.30f);
+      const size_t start = browserPage * 9;
+      for (size_t row=0; row<9; ++row) {
+        const size_t index=start+row;
+        const float yy=164.f+row*36.f;
+        if (index < browserAssets.size()) {
+          if (row==0) rect(66,yy-5,444,30,.82f,.75f,.62f);
+          label(browserAssets[index].c_str(),76,yy,0.95f,.18f,.18f,.18f);
+        } else {
+          label("NO MORE ASSETS",76,yy,0.95f,.55f,.55f,.55f);
+        }
+      }
+      rect(550,110,420,410,.18f,.20f,.22f);
+      label("ASSET SUMMARY",575,135,1.4f,.98f,.80f,.48f);
+      label("PMG GEOMETRY",575,180,1.0f); label(std::to_string(browserCatalog.modelGeometry).c_str(),850,180,1.0f,.95f,.78f,.45f);
+      label("PMD DESCRIPTORS",575,212,1.0f); label(std::to_string(browserCatalog.modelDescriptors).c_str(),850,212,1.0f,.95f,.78f,.45f);
+      label("PMA ANIMATIONS",575,244,1.0f); label(std::to_string(browserCatalog.animations).c_str(),850,244,1.0f,.95f,.78f,.45f);
+      label("DDS TEXTURES",575,276,1.0f); label(std::to_string(browserCatalog.textures).c_str(),850,276,1.0f,.95f,.78f,.45f);
+      label("TOBJ REFERENCES",575,308,1.0f); label(std::to_string(browserCatalog.textureRefs).c_str(),850,308,1.0f,.95f,.78f,.45f);
+      label("MAT MATERIALS",575,340,1.0f); label(std::to_string(browserCatalog.materials).c_str(),850,340,1.0f,.95f,.78f,.45f);
+      label("TOTAL ARCHIVE ENTRIES",575,385,1.0f); label(std::to_string(browserCatalog.total).c_str(),850,385,1.0f,.95f,.78f,.45f);
+      label("TEXTURE PREVIEW",575,430,1.0f,.98f,.80f,.48f);
+      if (previewTexture) drawTexturePreview();
+      else label("NO COMPATIBLE DDS FOUND",575,462,0.9f,.90f,.90f,.90f);
+      rect(55,535,110,28,.25f,.25f,.26f); label("BACK",85,544,1.1f);
+      rect(185,535,110,28,.25f,.25f,.26f); label("PREV",215,544,1.1f);
+      rect(310,535,110,28,.25f,.25f,.26f); label("NEXT",340,544,1.1f);
+      label("PAGE",450,544,1.0f,.3f,.3f,.3f);
+      label(std::to_string(browserPage+1).c_str(),500,544,1.0f,.3f,.3f,.3f);
       return;
     }
     if (lobbyPage == 2) {
@@ -206,6 +262,7 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     if(action!=1)return;
     const float ux=x/sx, uy=y/sy;
     if(lobbyPage==0){
+      if(ux>=800&&uy>=20&&uy<=75){lobbyPage=6;browserPage=0;return;}
       if(uy>=475&&uy<=555){
         if(ux<205){lobbyPage=5;}
         else if(ux<420){lobbyPage=2;}
@@ -230,5 +287,9 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     else if(ux>=315&&ux<=440&&uy>=430&&uy<=460){/* Apply is persisted by activity layer. */}
     else if(ux>=450&&ux<=575&&uy>=430&&uy<=460){s=makePreset(Preset::Auto,detectDeviceCapabilities());}
 }
-void shutdownRenderer(){if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;}
+void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog) {
+    browserAssets = assets;
+    browserCatalog = catalog;
+}
+void shutdownRenderer(){if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
 }
