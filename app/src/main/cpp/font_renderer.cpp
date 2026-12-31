@@ -71,7 +71,7 @@ bool initTextRenderer(){
 bool textRendererReady(){return ready;}
 void drawText(const char* text,float x,float y,float scale,float r,float g,float b){
  if(!ready||!text)return;
- float penX=x, baseline=y+7.0f*scale;
+ float penX=0.0f, baseline=0.0f;
  const float fontScale=(7.0f*scale)/(float)kFontPx;
  glUseProgram(program);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,atlas);
  glUniform1i(glGetUniformLocation(program,"uTex"),0);
@@ -82,7 +82,9 @@ void drawText(const char* text,float x,float y,float scale,float r,float g,float
   int c=*p; if(c<kFirst||c>=kFirst+kCount)c='?';
   stbtt_aligned_quad q{};float yy=baseline;
   stbtt_GetPackedQuad(chars,kAtlasW,kAtlasH,c-kFirst,&penX,&yy,&q,1);
-  const GLfloat vtx[]={q.x0,q.y1,q.s0,q.t1,q.x1,q.y1,q.s1,q.t1,q.x0,q.y0,q.s0,q.t0,q.x1,q.y0,q.s1,q.t0};
+  const float x0=x+q.x0*fontScale, x1=x+q.x1*fontScale;
+  const float y0=y+7.0f*scale+q.y0*fontScale, y1=y+7.0f*scale+q.y1*fontScale;
+  const GLfloat vtx[]={x0,y1,q.s0,q.t1,x1,y1,q.s1,q.t1,x0,y0,q.s0,q.t0,x1,y0,q.s1,q.t0};
   glVertexAttribPointer((GLuint)posLoc,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vtx);
   glVertexAttribPointer((GLuint)uvLoc,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vtx+2);
   glDrawArrays(GL_TRIANGLE_STRIP,0,4);
