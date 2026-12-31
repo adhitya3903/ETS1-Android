@@ -295,6 +295,7 @@ void drawFrame(const GraphicsSettings& s) {
     rect(38,562,130,0,.8f,.8f,.8f);
     label("CLOSE",40,540,1.35f,.35f,.35f,.35f);
     if(previewTexture){ rect(690,80,290,235,.12f,.13f,.15f); label("DDS PREVIEW",710,85,1.2f,.95f,.78f,.40f); drawTexturePreviewAt(700,115,270,190); }
+    drawPerformanceHud();
 }
 void handleTouch(float x,float y,int action,GraphicsSettings& s){
     if(action!=1)return;
