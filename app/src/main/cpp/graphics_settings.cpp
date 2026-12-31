@@ -134,6 +134,9 @@ GraphicsSettings loadGraphicsSettings(const std::string& path, const DeviceCapab
             else if (key == "music_volume") settings.musicVolume = clampInt(std::stoi(value), 0, 100);
             else if (key == "effects_volume") settings.effectsVolume = clampInt(std::stoi(value), 0, 100);
             else if (key == "engine_volume") settings.engineVolume = clampInt(std::stoi(value), 0, 100);
+            else if (key == "reverse_stereo") settings.reverseStereo = value == "1";
+            else if (key == "sound_effects_enabled") settings.soundEffectsEnabled = value == "1";
+            else if (key == "music_enabled") settings.musicEnabled = value == "1";
         } catch (...) {
             // Ignore malformed individual values and retain the safe default.
         }
@@ -159,7 +162,10 @@ bool saveGraphicsSettings(const std::string& path, const GraphicsSettings& setti
                << "master_volume=" << safe.masterVolume << '\n'
                << "music_volume=" << safe.musicVolume << '\n'
                << "effects_volume=" << safe.effectsVolume << '\n'
-               << "engine_volume=" << safe.engineVolume << '\n';
+               << "engine_volume=" << safe.engineVolume << '\n'
+               << "reverse_stereo=" << (safe.reverseStereo ? 1 : 0) << '\n'
+               << "sound_effects_enabled=" << (safe.soundEffectsEnabled ? 1 : 0) << '\n'
+               << "music_enabled=" << (safe.musicEnabled ? 1 : 0) << '\n';
         if (!output.good()) return false;
     }
     if (std::rename(temporary.c_str(), path.c_str()) != 0) {
