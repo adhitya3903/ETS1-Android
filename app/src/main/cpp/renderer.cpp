@@ -4,6 +4,7 @@
 #include <GLES2/gl2.h>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "font_renderer.h"
 #include "frame_stats.h"
 #include "png_asset_texture.h"
+#include "scs_model.h"
 #include <android/log.h>
 
 namespace ets1 {
@@ -44,6 +46,12 @@ FrameStats frameStats;
 
 
 GLuint rectProgram=0;
+GLuint lobbyVertexBuffer=0, lobbyIndexBuffer=0, lobbyModelProgram=0;
+GLint lobbyPosition=-1, lobbyNormal=-1, lobbyMvp=-1, lobbyModelUniform=-1;
+GLsizei lobbyIndexCount=0;
+float lobbyCenter[3]={0,0,0};
+float lobbyModelScale=1.f;
+bool lobbyModelReady=false;
 GLint rectPosition=-1, rectColor=-1;
 // kotak digambar sebagai quad, jadi alpha benar-benar transparan
 void rect(float x,float y,float w,float h,float r,float g,float b,float a=1.f) {
@@ -58,6 +66,62 @@ void rect(float x,float y,float w,float h,float r,float g,float b,float a=1.f) {
     glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     glDisableVertexAttribArray((GLuint)rectPosition);
     glDisable(GL_BLEND);
+}
+void multiply4(float* out,const float* a,const float* b){
+    float r[16]={};
+    for(int col=0;col<4;col++)for(int row=0;row<4;row++)
+      for(int k=0;k<4;k++)r[col*4+row]+=a[k*4+row]*b[col*4+k];
+    std::copy(r,r+16,out);
+}
+void identity4(float* m){std::fill(m,m+16,0.f);m[0]=m[5]=m[10]=m[15]=1.f;}
+void translate4(float* m,float x,float y,float z){identity4(m);m[12]=x;m[13]=y;m[14]=z;}
+void scale4(float* m,float s){identity4(m);m[0]=m[5]=m[10]=s;}
+void rotateY4(float* m,float a){identity4(m);const float c=std::cos(a),s=std::sin(a);m[0]=c;m[2]=-s;m[8]=s;m[10]=c;}
+void rotateX4(float* m,float a){identity4(m);const float c=std::cos(a),s=std::sin(a);m[5]=c;m[6]=s;m[9]=-s;m[10]=c;}
+void perspective4(float* m,float aspect){
+    std::fill(m,m+16,0.f);const float f=1.f/std::tan(0.48f);
+    m[0]=f/std::max(.1f,aspect);m[5]=f;m[10]=(100.f+.1f)/(.1f-100.f);
+    m[11]=-1.f;m[14]=(2.f*100.f*.1f)/(.1f-100.f);
+}
+void initLobbyModelProgram(){
+    const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; void main(){vNormal=mat3(uModel)*aNormal;gl_Position=uMvp*vec4(aPosition,1.0);}";
+    const char* fs="precision mediump float; varying vec3 vNormal; void main(){vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);gl_FragColor=vec4(vec3(0.66,0.69,0.72)*l,1.0);}";
+    GLuint v=glCreateShader(GL_VERTEX_SHADER),f=glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(v,1,&vs,nullptr);glCompileShader(v);glShaderSource(f,1,&fs,nullptr);glCompileShader(f);
+    lobbyModelProgram=glCreateProgram();glAttachShader(lobbyModelProgram,v);glAttachShader(lobbyModelProgram,f);
+    glBindAttribLocation(lobbyModelProgram,0,"aPosition");glBindAttribLocation(lobbyModelProgram,1,"aNormal");
+    glLinkProgram(lobbyModelProgram);glDeleteShader(v);glDeleteShader(f);
+    GLint ok=GL_FALSE;glGetProgramiv(lobbyModelProgram,GL_LINK_STATUS,&ok);
+    if(ok!=GL_TRUE){glDeleteProgram(lobbyModelProgram);lobbyModelProgram=0;return;}
+    lobbyPosition=glGetAttribLocation(lobbyModelProgram,"aPosition");
+    lobbyNormal=glGetAttribLocation(lobbyModelProgram,"aNormal");
+    lobbyMvp=glGetUniformLocation(lobbyModelProgram,"uMvp");
+    lobbyModelUniform=glGetUniformLocation(lobbyModelProgram,"uModel");
+}
+void drawLobbyModel(){
+    if(!lobbyModelReady||!lobbyModelProgram||!lobbyVertexBuffer||!lobbyIndexBuffer||lobbyIndexCount<=0)return;
+    float t[16],r[16],s[16],tr[16],model[16],view[16],proj[16],pv[16],mvp[16];
+    translate4(tr,-lobbyCenter[0],-lobbyCenter[1],-lobbyCenter[2]);
+    scale4(s,lobbyModelScale);multiply4(t,s,tr);
+    rotateY4(r,0.20f);multiply4(model,r,t);
+    translate4(view,0.f,-0.20f,-6.8f);
+    float tilt[16];rotateX4(tilt,-0.10f);multiply4(t,view,model);multiply4(model,tilt,t);
+    perspective4(proj,static_cast<float>(screenW)/static_cast<float>(std::max(1,screenH)));
+    multiply4(pv,proj,view);multiply4(mvp,proj,model);
+    // View translation is combined after the model transform.
+    multiply4(t,view,model);multiply4(mvp,proj,t);
+    glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glClear(GL_DEPTH_BUFFER_BIT);
+    glUseProgram(lobbyModelProgram);glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
+    glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,model);
+    glBindBuffer(GL_ARRAY_BUFFER,lobbyVertexBuffer);
+    glEnableVertexAttribArray(static_cast<GLuint>(lobbyPosition));
+    glEnableVertexAttribArray(static_cast<GLuint>(lobbyNormal));
+    glVertexAttribPointer(static_cast<GLuint>(lobbyPosition),3,GL_FLOAT,GL_FALSE,6*sizeof(float),nullptr);
+    glVertexAttribPointer(static_cast<GLuint>(lobbyNormal),3,GL_FLOAT,GL_FALSE,6*sizeof(float),reinterpret_cast<const void*>(3*sizeof(float)));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,lobbyIndexBuffer);
+    glDrawElements(GL_TRIANGLES,lobbyIndexCount,GL_UNSIGNED_SHORT,nullptr);
+    glDisableVertexAttribArray(static_cast<GLuint>(lobbyPosition));glDisableVertexAttribArray(static_cast<GLuint>(lobbyNormal));
+    glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glUseProgram(0);glDisable(GL_DEPTH_TEST);
 }
 void initRectProgram(){
     const char* vs="attribute vec2 aPos; void main(){ gl_Position=vec4(aPos,0.0,1.0); }";
@@ -237,11 +301,40 @@ bool initRenderer(AAssetManager* assetManager){
  // splash hanya sekali; setelah minimize langsung kembali ke menu
  static bool splashStarted=false;
  if(!splashStarted){launchTime=std::chrono::steady_clock::now();splashStarted=true;}
- initRectProgram();
+ initRectProgram();\n initLobbyModelProgram();
  glClearColor(.12f,.15f,.17f,1); initTextRenderer(assetManager);
  hachirokuSplashTexture=loadImageAssetTexture(assetManager,"hachiroku_splash.png.b64");
  if(!hachirokuSplashTexture) __android_log_print(ANDROID_LOG_ERROR,"ETS1Splash","Hachiroku splash texture unavailable; using fallback");
  return glGetError()==GL_NO_ERROR;
+}
+void setLobbyModel(const StaticMesh& mesh){
+    if(lobbyVertexBuffer)glDeleteBuffers(1,&lobbyVertexBuffer);
+    if(lobbyIndexBuffer)glDeleteBuffers(1,&lobbyIndexBuffer);
+    lobbyVertexBuffer=lobbyIndexBuffer=0;lobbyIndexCount=0;lobbyModelReady=false;
+    if(mesh.positions.size()<9||mesh.indices.size()<3||mesh.positions.size()%3!=0)return;
+    std::vector<float> interleaved;
+    const size_t count=mesh.positions.size()/3;
+    interleaved.reserve(count*6);
+    float minV[3]={std::numeric_limits<float>::max(),std::numeric_limits<float>::max(),std::numeric_limits<float>::max()};
+    float maxV[3]={-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max()};
+    for(size_t i=0;i<count;i++)for(size_t k=0;k<3;k++){
+        const float v=mesh.positions[i*3+k];interleaved.push_back(v);
+        minV[k]=std::min(minV[k],v);maxV[k]=std::max(maxV[k],v);
+    }
+    interleaved.clear();
+    for(size_t i=0;i<count;i++){
+        for(size_t k=0;k<3;k++)interleaved.push_back(mesh.positions[i*3+k]);
+        for(size_t k=0;k<3;k++)interleaved.push_back(i*3+k<mesh.normals.size()?mesh.normals[i*3+k]:0.f);
+    }
+    for(int k=0;k<3;k++)lobbyCenter[k]=(minV[k]+maxV[k])*.5f;
+    const float maxDim=std::max({maxV[0]-minV[0],maxV[1]-minV[1],maxV[2]-minV[2],.01f});
+    lobbyModelScale=4.5f/maxDim;
+    glGenBuffers(1,&lobbyVertexBuffer);glBindBuffer(GL_ARRAY_BUFFER,lobbyVertexBuffer);
+    glBufferData(GL_ARRAY_BUFFER,interleaved.size()*sizeof(float),interleaved.data(),GL_STATIC_DRAW);
+    glGenBuffers(1,&lobbyIndexBuffer);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,lobbyIndexBuffer);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,mesh.indices.size()*sizeof(uint16_t),mesh.indices.data(),GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    lobbyIndexCount=static_cast<GLsizei>(mesh.indices.size());lobbyModelReady=true;
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
 void drawTexturePreviewAt(float x,float y,float w,float h){
@@ -615,5 +708,5 @@ void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCata
     else if (browserPage >= pageCount) browserPage = pageCount - 1;
 }
 bool consumeQuitRequest(){const bool requested=quitRequested;quitRequested=false;return requested;}
-void shutdownRenderer(){if(logoTexture){glDeleteTextures(1,&logoTexture);logoTexture=0;}if(rectProgram){glDeleteProgram(rectProgram);rectProgram=0;}shutdownTextRenderer();if(hachirokuSplashTexture){glDeleteTextures(1,&hachirokuSplashTexture);hachirokuSplashTexture=0;}if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
+void shutdownRenderer(){if(lobbyVertexBuffer){glDeleteBuffers(1,&lobbyVertexBuffer);lobbyVertexBuffer=0;}if(lobbyIndexBuffer){glDeleteBuffers(1,&lobbyIndexBuffer);lobbyIndexBuffer=0;}if(lobbyModelProgram){glDeleteProgram(lobbyModelProgram);lobbyModelProgram=0;}lobbyModelReady=false;lobbyIndexCount=0;if(logoTexture){glDeleteTextures(1,&logoTexture);logoTexture=0;}if(rectProgram){glDeleteProgram(rectProgram);rectProgram=0;}shutdownTextRenderer();if(hachirokuSplashTexture){glDeleteTextures(1,&hachirokuSplashTexture);hachirokuSplashTexture=0;}if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
 }
