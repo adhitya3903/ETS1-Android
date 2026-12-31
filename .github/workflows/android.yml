@@ -31,7 +31,7 @@ jobs:
       - name: Accept Android SDK licenses and install build tools
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
       # Persist the Android debug signing key so later APKs can update
       # an already-installed debug build instead of failing signature checks.
@@ -95,6 +95,24 @@ jobs:
             -o /tmp/frame_stats_test
           /tmp/frame_stats_test
 
+      - name: Audit Android manifest permissions and cleartext policy
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          manifest = Path("app/src/main/AndroidManifest.xml").read_text()
+          permissions = re.findall(r'<uses-permission(?:-sdk-\d+)?[^>]*android:name="([^"]+)"', manifest)
+          allowed = {"android.permission.INTERNET"}
+          unexpected = sorted(set(permissions) - allowed)
+          if unexpected:
+              raise SystemExit("Unexpected Android permissions: " + ", ".join(unexpected))
+          if "android:allowBackup=\"false\"" not in manifest:
+              raise SystemExit("allowBackup must remain disabled")
+          if "android:usesCleartextTraffic=\"false\"" not in manifest:
+              raise SystemExit("Cleartext traffic must remain disabled")
+          print("Manifest security audit passed; permissions:", permissions)
+          PY
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
@@ -109,14 +127,14 @@ jobs:
         run: |
           APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.ets1.mobile.port' versionCode='4' versionName='0.1.3'"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.ets1.mobile.port' versionCode='5' versionName='0.1.4'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
           sha256sum "$APK"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: ets1-mobile-port-debug-v0.1.3
+          name: ets1-mobile-port-debug-v0.1.4
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
