@@ -51,6 +51,13 @@ jobs:
             -o /tmp/dds_decode_test
           /tmp/dds_decode_test
 
+      - name: Run SCS ZIP stored/deflate reader tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \
+            tests/scs_archive_test.cpp app/src/main/cpp/scs_archive.cpp \
+            -lz -o /tmp/scs_archive_test
+          /tmp/scs_archive_test
+
       - name: Run offline-first session controller tests
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \
