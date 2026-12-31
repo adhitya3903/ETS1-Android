@@ -150,4 +150,39 @@ bool ScsArchive::readFile(const std::string& path, std::vector<uint8_t>& output,
     return true;
 }
 
+
+bool ScsArchive::readPrefix(const std::string& path, size_t maxBytes,
+                            std::vector<uint8_t>& output, std::string* error) const {
+    output.clear();
+    if (!file_) { setError(error, "Archive is not open"); return false; }
+    const Entry* entry = find(path);
+    if (!entry) { setError(error, "Entry not found"); return false; }
+    if (entry->compression != 0 || entry->compressedSize != entry->size) {
+        setError(error, "Entry uses compression; prefix reader supports stored entries only");
+        return false;
+    }
+    uint8_t local[30];
+    if (!seekTo(file_, entry->localHeaderOffset) ||
+        std::fread(local, 1, sizeof(local), file_) != sizeof(local) ||
+        u32(local) != 0x04034b50u) {
+        setError(error, "Invalid local file header"); return false;
+    }
+    const uint16_t nameLength = u16(local + 26);
+    const uint16_t extraLength = u16(local + 28);
+    const uint64_t dataOffset = static_cast<uint64_t>(entry->localHeaderOffset) +
+                                30u + nameLength + extraLength;
+    const size_t amount = std::min<size_t>(entry->size, maxBytes);
+    if (dataOffset + amount > static_cast<uint64_t>(std::numeric_limits<long>::max())) {
+        setError(error, "Entry prefix offset is out of supported range"); return false;
+    }
+    if (std::fseek(file_, static_cast<long>(dataOffset), SEEK_SET) != 0) {
+        setError(error, "Unable to seek to entry prefix"); return false;
+    }
+    output.resize(amount);
+    if (amount && std::fread(output.data(), 1, amount, file_) != amount) {
+        output.clear(); setError(error, "Truncated entry prefix"); return false;
+    }
+    return true;
+}
+
 } // namespace ets1
