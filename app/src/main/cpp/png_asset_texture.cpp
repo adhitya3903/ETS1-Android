@@ -1,11 +1,11 @@
 #include "png_asset_texture.h"
 #include <zlib.h>
 #include <android/asset_manager.h>
-#include <android/asset_manager_jni.h>
 #include <android/log.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -18,7 +18,7 @@ bool decode64(const std::string& input,std::vector<uint8_t>& out){
  out.clear(); out.reserve(input.size()*3/4);
  for(unsigned char c:input){ if(c=='=' ) break; if(c=='\n'||c=='\r'||c==' '||c=='\t') continue;
   const size_t d=chars.find(static_cast<char>(c)); if(d==std::string::npos)return false;
-  val=(val<<6)|static_cast<int>(d); bits+=6;
+  val=((val<<6)|static_cast<int>(d))&0xFFFFFF; bits+=6;
   if(bits>=0){out.push_back(static_cast<uint8_t>((val>>bits)&255));bits-=8;}
  }
  return !out.empty();
