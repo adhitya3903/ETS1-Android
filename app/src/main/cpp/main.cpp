@@ -288,16 +288,51 @@ static void loadGameData(std::string filesPath) {
                 const int sa=score(a),sb=score(b);
                 return sa==sb?a.size()<b.size():sa>sb;
             });
+            std::string lobbyModelPath;
             for (size_t i=0;i<std::min<size_t>(truckModels.size(),32);++i) {
                 std::string modelError;
                 if (ets1::loadPmgStaticMesh(gameArchive,truckModels[i],pendingLobbyMesh,&modelError)) {
                     hasLobbyMesh=true;
+                    lobbyModelPath=truckModels[i];
                     LOGI("Lobby PMG decoded: %s vertices=%zu indices=%zu",truckModels[i].c_str(),
                          pendingLobbyMesh.positions.size()/3,pendingLobbyMesh.indices.size());
                     ets1::appendGameLog(storagePaths,"Lobby PMG decoded: "+truckModels[i]);
                     break;
                 }
                 LOGI("Lobby PMG skipped %s: %s",truckModels[i].c_str(),modelError.c_str());
+            }
+            // Inventory companions beside the selected truck model. This does not guess
+            // binary PMD/MAT layouts; it records real archive paths for the next parser stage.
+            if (hasLobbyMesh) {
+                const size_t slash=lobbyModelPath.find_last_of("/\\\\");
+                const std::string modelDir=slash==std::string::npos?std::string():lobbyModelPath.substr(0,slash+1);
+                const size_t dot=lobbyModelPath.find_last_of('.');
+                std::string modelStem=dot==std::string::npos?lobbyModelPath:lobbyModelPath.substr(0,dot);
+                std::transform(modelStem.begin(),modelStem.end(),modelStem.begin(),
+                    [](unsigned char c){return static_cast<char>(std::tolower(c));});
+                size_t companionCount=0, exactStemCount=0;
+                for (const auto& entry:gameArchive.entries()) {
+                    if (entry.name.size()<=modelDir.size() ||
+                        entry.name.compare(0,modelDir.size(),modelDir)!=0) continue;
+                    const size_t entryDot=entry.name.find_last_of('.');
+                    if (entryDot==std::string::npos) continue;
+                    std::string ext=entry.name.substr(entryDot);
+                    std::transform(ext.begin(),ext.end(),ext.begin(),
+                        [](unsigned char c){return static_cast<char>(std::tolower(c));});
+                    if(ext!=".pmd"&&ext!=".mat"&&ext!=".tobj"&&ext!=".dds") continue;
+                    std::string stem=entry.name.substr(0,entryDot);
+                    std::transform(stem.begin(),stem.end(),stem.begin(),
+                        [](unsigned char c){return static_cast<char>(std::tolower(c));});
+                    const bool exact=stem==modelStem;
+                    if(exact) ++exactStemCount;
+                    if(companionCount<32) {
+                        LOGI("Truck companion %s%s",entry.name.c_str(),exact?" [same stem]":"");
+                        ++companionCount;
+                    }
+                }
+                LOGI("Truck companion inventory: model=%s exact-stem=%zu nearby-assets=%zu",
+                     lobbyModelPath.c_str(),exactStemCount,companionCount);
+                ets1::appendGameLog(storagePaths,"Truck companion inventory completed for "+lobbyModelPath);
             }
             if(!hasLobbyMesh) LOGI("No supported static truck PMG found for lobby showroom");
             // Inspect small prefixes of real model entries directly inside base.scs.
