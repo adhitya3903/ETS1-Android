@@ -1,6 +1,7 @@
 #include "scs_material.h"
 #include <algorithm>
 #include <cctype>
+#include <unordered_set>
 namespace ets1 { namespace {
 void fail(std::string* e,const char* m){if(e)*e=m;}
 uint32_t u32le(const std::vector<uint8_t>& b,size_t p){return uint32_t(b[p])|(uint32_t(b[p+1])<<8)|(uint32_t(b[p+2])<<16)|(uint32_t(b[p+3])<<24);}
@@ -19,8 +20,7 @@ bool parsePmdMaterialReferences(const std::vector<uint8_t>& b,PmdMaterialReferen
   if(safePath(candidate,".mat"))parsed.materials.push_back(candidate);
   ++p;
  }
- std::sort(parsed.materials.begin(),parsed.materials.end());
- parsed.materials.erase(std::unique(parsed.materials.begin(),parsed.materials.end()),parsed.materials.end());
+ { std::unordered_set<std::string> seen; std::vector<std::string> ordered; for (auto& item : parsed.materials) if (seen.insert(item).second) ordered.push_back(std::move(item)); parsed.materials=std::move(ordered); }
  if(parsed.materials.empty()){fail(error,"No supported .mat references found in PMD");return false;}
  out=std::move(parsed);return true;
 }
@@ -41,8 +41,7 @@ bool parseMatTextureReferences(const std::vector<uint8_t>& b,std::vector<std::st
   }
   ++p;
  }
- std::sort(parsed.begin(),parsed.end());
- parsed.erase(std::unique(parsed.begin(),parsed.end()),parsed.end());
+ { std::unordered_set<std::string> seen; std::vector<std::string> ordered; for (auto& item : parsed) if (seen.insert(item).second) ordered.push_back(std::move(item)); parsed=std::move(ordered); }
  if(parsed.empty()){fail(error,"No quoted .tobj references found in MAT");return false;}
  out=std::move(parsed);return true;
 }
