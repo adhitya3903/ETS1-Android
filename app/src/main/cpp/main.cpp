@@ -13,6 +13,7 @@
 #include "audio_player.h"
 #include "graphics_settings.h"
 #include "scs_archive.h"
+#include "scs_model.h"
 #include "scs_asset_catalog.h"
 #include "storage_paths.h"
 #include "session_controller.h"
@@ -197,6 +198,8 @@ static std::atomic<float> loadProgress{0.1f};
 static bool loadStarted = false, uiApplied = false, hasTexture = false, musicStarted = false, musicAttempted = false;
 static std::vector<std::string> pendingEntries;
 static ets1::DecodedTexture pendingTexture;
+static ets1::StaticMesh pendingLobbyMesh;
+static bool hasLobbyMesh = false;
 
 // berjalan di thread terpisah: tidak boleh memanggil OpenGL di sini
 static void loadGameData(std::string filesPath) {
@@ -232,6 +235,43 @@ static void loadGameData(std::string filesPath) {
                  assetCatalog.collisions, assetCatalog.prefabs, assetCatalog.textures,
                  assetCatalog.textureRefs, assetCatalog.materials, assetCatalog.definitions,
                  assetCatalog.audio, assetCatalog.other);
+            // Decode one static Prism truck mesh for the lobby showroom.
+            std::vector<std::string> truckModels;
+            for (const auto& entry : gameArchive.entries()) {
+                std::string name = entry.name;
+                std::transform(name.begin(), name.end(), name.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                const size_t dot = name.find_last_of('.');
+                if (dot == std::string::npos || name.substr(dot) != ".pmg") continue;
+                if (name.find("vehicle/truck") != std::string::npos ||
+                    name.find("vehicle\\\\truck") != std::string::npos)
+                    truckModels.push_back(entry.name);
+            }
+            std::sort(truckModels.begin(), truckModels.end(), [](const std::string& a, const std::string& b) {
+                const auto score=[](const std::string& s) {
+                    std::string lower=s;
+                    std::transform(lower.begin(),lower.end(),lower.begin(),
+                        [](unsigned char c){return static_cast<char>(std::tolower(c));});
+                    int value=lower.find("model.pmg")!=std::string::npos?100:0;
+                    if(lower.find("interior")!=std::string::npos)value-=30;
+                    if(lower.find("wheel")!=std::string::npos)value-=20;
+                    return value;
+                };
+                const int sa=score(a),sb=score(b);
+                return sa==sb?a.size()<b.size():sa>sb;
+            });
+            for (size_t i=0;i<std::min<size_t>(truckModels.size(),32);++i) {
+                std::string modelError;
+                if (ets1::loadPmgStaticMesh(gameArchive,truckModels[i],pendingLobbyMesh,&modelError)) {
+                    hasLobbyMesh=true;
+                    LOGI("Lobby PMG decoded: %s vertices=%zu indices=%zu",truckModels[i].c_str(),
+                         pendingLobbyMesh.positions.size()/3,pendingLobbyMesh.indices.size());
+                    ets1::appendGameLog(storagePaths,"Lobby PMG decoded: "+truckModels[i]);
+                    break;
+                }
+                LOGI("Lobby PMG skipped %s: %s",truckModels[i].c_str(),modelError.c_str());
+            }
+            if(!hasLobbyMesh) LOGI("No supported static truck PMG found for lobby showroom");
             // Inspect small prefixes of real model entries directly inside base.scs.
             // This is format discovery only; it never extracts full models to storage.
             size_t modelSamples = 0;
@@ -295,6 +335,7 @@ static void pollLoading() {
     if (!loadDone) { ets1::setStartupProgress(loadProgress, false); return; }
     if (loadThread.joinable()) loadThread.join();
     ets1::setAssetBrowserData(pendingEntries, assetCatalog);
+    if (hasLobbyMesh) ets1::setLobbyModel(pendingLobbyMesh);
     if (!musicAttempted && gameArchive.isOpen()) {
         musicAttempted = true;
         std::string musicEntry;
