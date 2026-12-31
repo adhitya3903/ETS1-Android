@@ -41,6 +41,10 @@ void clampSettings(GraphicsSettings& s) {
     s.textureQuality = clampInt(s.textureQuality, 0, 3);
     s.shadowQuality = clampInt(s.shadowQuality, 0, 3);
     s.antiAliasing = clampInt(s.antiAliasing, 0, 4);
+    s.masterVolume = clampInt(s.masterVolume, 0, 100);
+    s.musicVolume = clampInt(s.musicVolume, 0, 100);
+    s.effectsVolume = clampInt(s.effectsVolume, 0, 100);
+    s.engineVolume = clampInt(s.engineVolume, 0, 100);
 }
 
 } // namespace
@@ -126,6 +130,10 @@ GraphicsSettings loadGraphicsSettings(const std::string& path, const DeviceCapab
             else if (key == "shadow_quality") settings.shadowQuality = clampInt(std::stoi(value), 0, 3);
             else if (key == "anti_aliasing") settings.antiAliasing = clampInt(std::stoi(value), 0, 4);
             else if (key == "vsync") settings.vsync = value == "1";
+            else if (key == "master_volume") settings.masterVolume = clampInt(std::stoi(value), 0, 100);
+            else if (key == "music_volume") settings.musicVolume = clampInt(std::stoi(value), 0, 100);
+            else if (key == "effects_volume") settings.effectsVolume = clampInt(std::stoi(value), 0, 100);
+            else if (key == "engine_volume") settings.engineVolume = clampInt(std::stoi(value), 0, 100);
         } catch (...) {
             // Ignore malformed individual values and retain the safe default.
         }
@@ -147,7 +155,11 @@ bool saveGraphicsSettings(const std::string& path, const GraphicsSettings& setti
                << "texture_quality=" << safe.textureQuality << '\n'
                << "shadow_quality=" << safe.shadowQuality << '\n'
                << "anti_aliasing=" << safe.antiAliasing << '\n'
-               << "vsync=" << (safe.vsync ? 1 : 0) << '\n';
+               << "vsync=" << (safe.vsync ? 1 : 0) << '\n'
+               << "master_volume=" << safe.masterVolume << '\n'
+               << "music_volume=" << safe.musicVolume << '\n'
+               << "effects_volume=" << safe.effectsVolume << '\n'
+               << "engine_volume=" << safe.engineVolume << '\n';
         if (!output.good()) return false;
     }
     if (std::rename(temporary.c_str(), path.c_str()) != 0) {
