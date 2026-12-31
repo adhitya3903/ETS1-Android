@@ -18,6 +18,8 @@ float sx=1.f, sy=1.f;
 int selectedTab=0;
 int lobbyPage=0; // 0 lobby, 1 options, 2 load-game panel, 3 credits, 4 confirmation, 5 new game, 6 asset browser
 std::vector<std::string> browserAssets;
+std::vector<std::string> saveGameSlots;
+size_t selectedSaveSlot=0;
 std::string selectedAssetPath;
 AssetCatalog browserCatalog;
 size_t browserPage=0;
@@ -252,8 +254,18 @@ void drawFrame(const GraphicsSettings& s) {
       rect(295,115,434,365,.98f,.98f,.97f);
       label("LOAD GAME",435,128,1.8f,.91f,.55f,.08f);
       rect(315,165,394,250,.55f,.55f,.54f);
-      label("NO SAVE GAMES FOUND",385,270,1.5f,.95f,.95f,.95f);
-      label("SAVE / LOAD SUPPORT IS COMING LATER",340,300,1.0f,.92f,.92f,.92f);
+      if (saveGameSlots.empty()) {
+        label("NO SAVE GAMES FOUND",385,255,1.5f,.35f,.35f,.35f);
+        label("PLACE YOUR ETS1 SAVE FILES IN DOCUMENTS/SAVE",330,292,0.9f,.45f,.45f,.45f);
+      } else {
+        const size_t visible = std::min<size_t>(saveGameSlots.size(), 7);
+        for (size_t i=0; i<visible; ++i) {
+          const float rowY=180.0f+static_cast<float>(i)*32.0f;
+          if (i==selectedSaveSlot) rect(330,rowY-5,360,27,.83f,.76f,.62f);
+          label(saveGameSlots[i].c_str(),345,rowY,1.05f,.22f,.22f,.22f);
+        }
+        label("SAVE FILES DETECTED - LOAD PARSER NOT CONNECTED",330,410,0.82f,.58f,.38f,.18f);
+      }
       label("CLOSE",315,445,1.3f,.35f,.35f,.35f);
         drawPerformanceHud();
         return;
@@ -379,7 +391,16 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       }
       return;
     }
-    if(lobbyPage==2 || lobbyPage==3){if(uy>420 || uy<80)lobbyPage=0;return;}
+    if(lobbyPage==2){
+      if(uy>=165&&uy<405&&!saveGameSlots.empty()){
+        const size_t row=static_cast<size_t>((uy-175)/32);
+        if(row<saveGameSlots.size()&&row<7)selectedSaveSlot=row;
+        return;
+      }
+      if(uy>420||uy<80)lobbyPage=0;
+      return;
+    }
+    if(lobbyPage==3){if(uy>420||uy<80)lobbyPage=0;return;}
     if(lobbyPage==4){
       if(uy>=380&&uy<=440&&ux>=280&&ux<=470){quitRequested=true;return;}
       if(uy>=380&&uy<=440&&ux>=550&&ux<=750){lobbyPage=0;return;}
@@ -423,6 +444,10 @@ std::string takeSelectedAssetPath() {
     std::string path = selectedAssetPath;
     selectedAssetPath.clear();
     return path;
+}
+void setSaveGameSlots(const std::vector<std::string>& slots) {
+    saveGameSlots = slots;
+    selectedSaveSlot = 0;
 }
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog) {
     browserAssets = assets;
