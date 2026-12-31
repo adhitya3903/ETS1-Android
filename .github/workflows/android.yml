@@ -52,7 +52,7 @@ jobs:
             app/src/main/cpp/dds_decode.cpp \
             app/src/main/cpp/dds_asset_loader.cpp \
             app/src/main/cpp/scs_archive.cpp \
-            -o /tmp/dds_decode_test
+            -lz -o /tmp/dds_decode_test
           /tmp/dds_decode_test
 
       - name: Run SCS ZIP stored/deflate reader tests
