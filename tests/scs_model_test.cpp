@@ -1,0 +1,56 @@
+#include <cstring>
+#include <zlib.h>
+#include "scs_model.h"
+#include "scs_archive.h"
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+#include <unistd.h>
+namespace {
+void put16(std::vector<uint8_t>& b,size_t p,uint16_t v){b[p]=v&255;b[p+1]=(v>>8)&255;}
+void put32(std::vector<uint8_t>& b,size_t p,uint32_t v){for(int i=0;i<4;i++)b[p+i]=(v>>(i*8))&255;}
+void append16(std::vector<uint8_t>& b,uint16_t v){b.push_back(v&255);b.push_back((v>>8)&255);}
+void append32(std::vector<uint8_t>& b,uint32_t v){for(int i=0;i<4;i++)b.push_back((v>>(i*8))&255);}
+std::vector<uint8_t> makeArchive(const std::vector<uint8_t>& model){
+ const std::string name="vehicle/test/model.pmg";std::vector<uint8_t> z;
+ const uint32_t crc=crc32(0,reinterpret_cast<const Bytef*>(model.data()),model.size());
+ append32(z,0x04034b50);append16(z,20);append16(z,0);append16(z,0);append16(z,0);append16(z,0);
+ append32(z,crc);append32(z,model.size());append32(z,model.size());append16(z,name.size());append16(z,0);
+ z.insert(z.end(),name.begin(),name.end());z.insert(z.end(),model.begin(),model.end());
+ const uint32_t cd=static_cast<uint32_t>(z.size());
+ append32(z,0x02014b50);append16(z,20);append16(z,20);append16(z,0);append16(z,0);
+ append16(z,0);append16(z,0);append32(z,crc);append32(z,model.size());append32(z,model.size());
+ append16(z,name.size());append16(z,0);append16(z,0);append16(z,0);append16(z,0);append32(z,0);append32(z,0);
+ z.insert(z.end(),name.begin(),name.end());
+ const uint32_t csize=static_cast<uint32_t>(z.size())-cd;
+ append32(z,0x06054b50);append16(z,0);append16(z,0);append16(z,1);append16(z,1);
+ append32(z,csize);append32(z,cd);append16(z,0);return z;
+}
+}
+int main(){
+ std::vector<uint8_t> model(246,0);
+ put32(model,0,0x506d6714);put32(model,4,1);put32(model,76,104);
+ put32(model,88,204);put32(model,92,36);put32(model,96,240);put32(model,100,6);
+ const size_t p=104;put32(model,p,3);put32(model,p+4,3);
+ put32(model,p+60,0xffffffff);put32(model,p+64,204);
+ put32(model,p+68,0xffffffff);put32(model,p+72,0xffffffff);
+ put32(model,p+76,0xffffffff);put32(model,p+80,0xffffffff);
+ put32(model,p+84,0xffffffff);put32(model,p+88,240);
+ put32(model,p+92,0xffffffff);put32(model,p+96,0xffffffff);
+ const float v[9]={-1.f,0.f,0.f,1.f,0.f,0.f,0.f,1.f,0.f};
+ for(size_t i=0;i<9;i++){uint32_t bits=0;std::memcpy(&bits,&v[i],4);put32(model,204+i*4,bits);}
+ put16(model,240,0);put16(model,242,1);put16(model,244,2);
+ const auto zip=makeArchive(model);char path[]="/tmp/ets1_pmg_test_XXXXXX";
+ const int fd=mkstemp(path);if(fd<0)return 1;close(fd);
+ {std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<const char*>(zip.data()),static_cast<std::streamsize>(zip.size()));}
+ ets1::ScsArchive archive;std::string error;ets1::StaticMesh mesh;
+ bool ok=archive.open(path,&error)&&ets1::loadPmgStaticMesh(archive,"vehicle/test/model.pmg",mesh,&error);
+ ok=ok&&mesh.positions.size()==9&&mesh.indices.size()==3&&mesh.indices[2]==2&&mesh.positions[3]==1.f;
+ archive.close();std::remove(path);
+ if(!ok)std::cerr<<"PMG parser test failed: "<<error<<'\n';
+ else std::cout<<"PMG 0x14 static geometry test passed\n";
+ return ok?0:1;
+}
