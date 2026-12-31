@@ -108,6 +108,21 @@ static void handleCmd(android_app* app, int32_t cmd) {
         std::string archiveError;
         if (gameArchive.open(archivePath, &archiveError)) {
             assetCatalog = ets1::buildAssetCatalog(gameArchive);
+            std::vector<std::string> browserEntries;
+            browserEntries.reserve(96);
+            for (const auto& entry : gameArchive.entries()) {
+                const size_t dot = entry.name.find_last_of('.');
+                if (dot == std::string::npos) continue;
+                std::string extension = entry.name.substr(dot);
+                std::transform(extension.begin(), extension.end(), extension.begin(),
+                               [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                if (extension == ".pmg" || extension == ".pmd" || extension == ".pma" ||
+                    extension == ".dds" || extension == ".tobj" || extension == ".mat") {
+                    browserEntries.push_back(entry.name);
+                    if (browserEntries.size() >= 96) break;
+                }
+            }
+            ets1::setAssetBrowserData(browserEntries, assetCatalog);
             LOGI("Mounted ETS1 archive: %s (%zu entries)", archivePath.c_str(), gameArchive.entryCount());
             ets1::appendGameLog(storagePaths, "Mounted base.scs successfully");
             LOGI("Asset catalog: pmg=%zu pmd=%zu pma=%zu pmc=%zu ppd=%zu dds=%zu tobj=%zu mat=%zu sii=%zu ogg=%zu other=%zu",
