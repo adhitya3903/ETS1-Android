@@ -2,6 +2,7 @@
 
 #include "scs_archive.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <vector>
