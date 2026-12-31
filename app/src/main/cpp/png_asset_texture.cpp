@@ -3,40 +3,101 @@
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_PNG
 #include "third_party/stb_image.h"
+
 #include <android/asset_manager.h>
 #include <android/log.h>
-#include <algorithm>
 #include <cstdint>
-#include <cstring>
-#include <cstdlib>
 #include <string>
 #include <vector>
 
 namespace ets1 {
 namespace {
-const char* TAG="ETS1Splash";
-bool decode64(const std::string& input,std::vector<uint8_t>& out){
- static const std::string chars="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
- int val=0,bits=-8;
- out.clear(); out.reserve(input.size()*3/4);
- for(unsigned char c:input){ if(c=='=' ) break; if(c=='\n'||c=='\r'||c==' '||c=='\t') continue;
-  const size_t d=chars.find(static_cast<char>(c)); if(d==std::string::npos)return false;
-  val=((val<<6)|static_cast<int>(d))&0xFFFFFF; bits+=6;
-  if(bits>=0){out.push_back(static_cast<uint8_t>((val>>bits)&255));bits-=8;}
- }
- return !out.empty();
-}
+constexpr const char* TAG = "ETS1Splash";
 
-GLuint loadImageAssetTexture(AAssetManager* manager,const char* assetName){
- if(!manager||!assetName)return 0;AAsset* asset=AAssetManager_open(manager,assetName,AASSET_MODE_BUFFER);if(!asset)return 0;
- const off_t len=AAsset_getLength(asset);std::string encoded;if(len<=0||len>8*1024*1024){AAsset_close(asset);return 0;}encoded.resize((size_t)len);const int got=AAsset_read(asset,&encoded[0],(size_t)len);AAsset_close(asset);if(got!=len)return 0;
- std::vector<uint8_t> encodedBytes; if(!decode64(encoded,encodedBytes)){__android_log_print(ANDROID_LOG_ERROR,TAG,"Base64 decode failed: %s",assetName);return 0;}
- int w=0,h=0,sourceChannels=0;
- if(!stbi_info_from_memory(encodedBytes.data(),static_cast<int>(encodedBytes.size()),&w,&h,&sourceChannels)||w<=0||h<=0||w>8192||h>8192||static_cast<uint64_t>(w)*static_cast<uint64_t>(h)>16000000ULL){__android_log_print(ANDROID_LOG_ERROR,TAG,"Unsupported or oversized image: %s",assetName);return 0;}
- stbi_uc* decoded=stbi_load_from_memory(encodedBytes.data(),static_cast<int>(encodedBytes.size()),&w,&h,&sourceChannels,4);
- if(!decoded){__android_log_print(ANDROID_LOG_ERROR,TAG,"JPEG/PNG decode failed: %s (%s)",assetName,stbi_failure_reason());return 0;}
- std::vector<uint8_t> rgba(decoded,decoded+static_cast<size_t>(w)*static_cast<size_t>(h)*4);stbi_image_free(decoded);
- GLuint texture=0;glGenTextures(1,&texture);glBindTexture(GL_TEXTURE_2D,texture);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);glPixelStorei(GL_UNPACK_ALIGNMENT,1);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());glBindTexture(GL_TEXTURE_2D,0);
- if(glGetError()!=GL_NO_ERROR){glDeleteTextures(1,&texture);return 0;}__android_log_print(ANDROID_LOG_INFO,TAG,"Loaded splash image %s %dx%d",assetName,w,h);return texture;
+bool decodeBase64(const std::string& input, std::vector<uint8_t>& output) {
+    static const std::string alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    int value = 0;
+    int bits = -8;
+    output.clear();
+    output.reserve(input.size() * 3 / 4);
+    for (unsigned char ch : input) {
+        if (ch == '=' ) break;
+        if (ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t') continue;
+        const size_t index = alphabet.find(static_cast<char>(ch));
+        if (index == std::string::npos) return false;
+        value = ((value << 6) | static_cast<int>(index)) & 0xFFFFFF;
+        bits += 6;
+        if (bits >= 0) {
+            output.push_back(static_cast<uint8_t>((value >> bits) & 0xFF));
+            bits -= 8;
+        }
+    }
+    return !output.empty();
 }
+} // namespace
+
+GLuint loadImageAssetTexture(AAssetManager* manager, const char* assetName) {
+    if (!manager || !assetName) return 0;
+    AAsset* asset = AAssetManager_open(manager, assetName, AASSET_MODE_BUFFER);
+    if (!asset) return 0;
+
+    const off_t length = AAsset_getLength(asset);
+    if (length <= 0 || length > 8 * 1024 * 1024) {
+        AAsset_close(asset);
+        return 0;
+    }
+
+    std::string encoded(static_cast<size_t>(length), '\0');
+    const int bytesRead = AAsset_read(asset, encoded.data(), static_cast<size_t>(length));
+    AAsset_close(asset);
+    if (bytesRead != length) return 0;
+
+    std::vector<uint8_t> imageBytes;
+    if (!decodeBase64(encoded, imageBytes)) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Base64 decode failed: %s", assetName);
+        return 0;
+    }
+
+    int width = 0, height = 0, sourceChannels = 0;
+    if (!stbi_info_from_memory(imageBytes.data(), static_cast<int>(imageBytes.size()),
+                               &width, &height, &sourceChannels) ||
+        width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
+        static_cast<uint64_t>(width) * static_cast<uint64_t>(height) > 16000000ULL) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Unsupported or oversized image: %s", assetName);
+        return 0;
+    }
+
+    stbi_uc* decoded = stbi_load_from_memory(imageBytes.data(),
+        static_cast<int>(imageBytes.size()), &width, &height, &sourceChannels, 4);
+    if (!decoded) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Image decode failed: %s (%s)",
+                            assetName, stbi_failure_reason());
+        return 0;
+    }
+
+    const size_t rgbaSize = static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
+    std::vector<uint8_t> rgba(decoded, decoded + rgbaSize);
+    stbi_image_free(decoded);
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    if (glGetError() != GL_NO_ERROR) {
+        glDeleteTextures(1, &texture);
+        return 0;
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Loaded splash image %s %dx%d",
+                        assetName, width, height);
+    return texture;
 }
+} // namespace ets1
