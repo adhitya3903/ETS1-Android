@@ -1,6 +1,6 @@
 #include "font_renderer.h"
 #define STB_TRUETYPE_IMPLEMENTATION
-#include "stb_truetype.h"
+#include "third_party/stb_truetype.h"
 #include <GLES2/gl2.h>
 #include <algorithm>
 #include <cstdio>
@@ -71,23 +71,28 @@ bool initTextRenderer(){
 bool textRendererReady(){return ready;}
 void drawText(const char* text,float x,float y,float scale,float r,float g,float b){
  if(!ready||!text)return;
- float penX=0.0f, baseline=0.0f;
+ float penX=0.0f;
  const float fontScale=(7.0f*scale)/(float)kFontPx;
  glUseProgram(program);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,atlas);
  glUniform1i(glGetUniformLocation(program,"uTex"),0);
  glUniform2f(screenLoc,1024.0f,600.0f);glUniform3f(colorLoc,r,g,b);
  glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
- glEnableVertexAttribArray((GLuint)posLoc);glEnableVertexAttribArray((GLuint)uvLoc);
+ std::vector<GLfloat> vertices;
+ vertices.reserve(32);
  for(const unsigned char* p=(const unsigned char*)text;*p;++p){
   int c=*p; if(c<kFirst||c>=kFirst+kCount)c='?';
-  stbtt_aligned_quad q{};float yy=baseline;
+  stbtt_aligned_quad q{};float yy=0.0f;
   stbtt_GetPackedQuad(chars,kAtlasW,kAtlasH,c-kFirst,&penX,&yy,&q,1);
   const float x0=x+q.x0*fontScale, x1=x+q.x1*fontScale;
   const float y0=y+7.0f*scale+q.y0*fontScale, y1=y+7.0f*scale+q.y1*fontScale;
-  const GLfloat vtx[]={x0,y1,q.s0,q.t1,x1,y1,q.s1,q.t1,x0,y0,q.s0,q.t0,x1,y0,q.s1,q.t0};
-  glVertexAttribPointer((GLuint)posLoc,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vtx);
-  glVertexAttribPointer((GLuint)uvLoc,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vtx+2);
-  glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+  const GLfloat glyph[]={x0,y1,q.s0,q.t1,x1,y1,q.s1,q.t1,x0,y0,q.s0,q.t0,x1,y0,q.s1,q.t0};
+  vertices.insert(vertices.end(),glyph,glyph+16);
+ }
+ glEnableVertexAttribArray((GLuint)posLoc);glEnableVertexAttribArray((GLuint)uvLoc);
+ if(!vertices.empty()){
+  glVertexAttribPointer((GLuint)posLoc,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vertices.data());
+  glVertexAttribPointer((GLuint)uvLoc,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vertices.data()+2);
+  glDrawArrays(GL_TRIANGLE_STRIP,0,(GLsizei)(vertices.size()/4));
  }
  glDisableVertexAttribArray((GLuint)posLoc);glDisableVertexAttribArray((GLuint)uvLoc);
  glDisable(GL_BLEND);glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
