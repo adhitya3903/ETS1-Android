@@ -11,5 +11,6 @@ void drawFrame(const GraphicsSettings& settings);
 void handleTouch(float x, float y, int action, GraphicsSettings& settings);
 void setDiagnosticTexture(unsigned int texture);
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog);
+std::string takeSelectedAssetPath();
 void shutdownRenderer();
 }
