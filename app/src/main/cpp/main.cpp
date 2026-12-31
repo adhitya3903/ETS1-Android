@@ -13,6 +13,7 @@
 #include "audio_player.h"
 #include "graphics_settings.h"
 #include "scs_archive.h"
+#include "scs_material.h"
 #include "scs_model.h"
 #include "scs_asset_catalog.h"
 #include "storage_paths.h"
@@ -84,9 +85,14 @@ static bool removeSaveEntryRecursive(const std::string& path) {
 static int32_t handleInput(android_app*, AInputEvent* event) {
     if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
     const int action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
-    if (action != AMOTION_EVENT_ACTION_UP) return 1;
+    if (action != AMOTION_EVENT_ACTION_DOWN &&
+        action != AMOTION_EVENT_ACTION_MOVE &&
+        action != AMOTION_EVENT_ACTION_UP) return 0;
+    const int rendererAction = action == AMOTION_EVENT_ACTION_DOWN ? 0 :
+                               action == AMOTION_EVENT_ACTION_MOVE ? 2 : 1;
     ets1::handleTouch(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0),
-                      1, graphicsSettings);
+                      rendererAction, graphicsSettings);
+    if (action != AMOTION_EVENT_ACTION_UP) return 1;
     ets1::syncMusicSettings(graphicsSettings.musicEnabled,
                             graphicsSettings.musicVolume * graphicsSettings.masterVolume / 100);
     if (ets1::consumeDeleteSaveRequest()) {
@@ -199,6 +205,9 @@ static std::atomic<bool> loadDone{false};
 static std::atomic<float> loadProgress{0.1f};
 static bool loadStarted = false, uiApplied = false, hasTexture = false, musicStarted = false, musicAttempted = false;
 static std::vector<std::string> pendingEntries;
+static ets1::DecodedTexture pendingLobbyTexture;
+static bool hasLobbyTexture = false;
+static GLuint lobbyTexture = 0;
 static ets1::DecodedTexture pendingTexture;
 static ets1::StaticMesh pendingLobbyMesh;
 static std::vector<uint8_t> pendingMusicData;
@@ -333,6 +342,74 @@ static void loadGameData(std::string filesPath) {
                 LOGI("Truck companion inventory: model=%s exact-stem=%zu nearby-assets=%zu",
                      lobbyModelPath.c_str(),exactStemCount,companionCount);
                 ets1::appendGameLog(storagePaths,"Truck companion inventory completed for "+lobbyModelPath);
+
+                // Resolve this model's PMD -> MAT -> TOBJ -> DDS chain using only
+                // supported parser variants; do not attach an unrelated archive texture.
+                std::vector<std::string> pmdCandidates;
+                for (const auto& entry : gameArchive.entries()) {
+                    if (entry.name.size() <= modelDir.size() ||
+                        entry.name.compare(0, modelDir.size(), modelDir) != 0) continue;
+                    const size_t extPos = entry.name.find_last_of('.');
+                    if (extPos == std::string::npos) continue;
+                    std::string ext = entry.name.substr(extPos);
+                    std::transform(ext.begin(), ext.end(), ext.begin(),
+                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    if (ext == ".pmd") pmdCandidates.push_back(entry.name);
+                }
+                auto pathStem = [](const std::string& path) {
+                    const size_t d = path.find_last_of('.');
+                    std::string value = d == std::string::npos ? path : path.substr(0, d);
+                    std::transform(value.begin(), value.end(), value.begin(),
+                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    return value;
+                };
+                std::sort(pmdCandidates.begin(), pmdCandidates.end(),
+                    [&](const std::string& left, const std::string& right) {
+                        const bool le = pathStem(left) == modelStem;
+                        const bool re = pathStem(right) == modelStem;
+                        return le != re ? le : left < right;
+                    });
+                for (const auto& pmdPath : pmdCandidates) {
+                    std::vector<uint8_t> pmdBytes;
+                    ets1::PmdMaterialReferences refs;
+                    std::string resolveError;
+                    if (!gameArchive.readFile(pmdPath, pmdBytes, &resolveError) ||
+                        !ets1::parsePmdMaterialReferences(pmdBytes, refs, &resolveError)) {
+                        LOGI("Showroom PMD skipped %s: %s", pmdPath.c_str(), resolveError.c_str());
+                        continue;
+                    }
+                    for (const auto& matPath : refs.materials) {
+                        std::vector<uint8_t> matBytes;
+                        std::vector<std::string> tobjPaths;
+                        if (!gameArchive.readFile(matPath, matBytes, &resolveError) ||
+                            !ets1::parseMatTextureReferences(matBytes, tobjPaths, &resolveError)) {
+                            LOGI("Showroom MAT unresolved %s: %s", matPath.c_str(), resolveError.c_str());
+                            continue;
+                        }
+                        for (const auto& tobjPath : tobjPaths) {
+                            std::vector<uint8_t> tobjBytes;
+                            std::string ddsPath;
+                            if (!gameArchive.readFile(tobjPath, tobjBytes, &resolveError) ||
+                                !ets1::parseTobjTexturePath(tobjBytes, ddsPath, &resolveError)) {
+                                LOGI("Showroom TOBJ unresolved %s: %s", tobjPath.c_str(), resolveError.c_str());
+                                continue;
+                            }
+                            if (ets1::loadDdsRgba8(gameArchive, ddsPath, pendingLobbyTexture, &resolveError)) {
+                                hasLobbyTexture = true;
+                                LOGI("Showroom texture chain: %s -> %s -> %s -> %s (%ux%u)",
+                                     pmdPath.c_str(), matPath.c_str(), tobjPath.c_str(), ddsPath.c_str(),
+                                     pendingLobbyTexture.info.width, pendingLobbyTexture.info.height);
+                                ets1::appendGameLog(storagePaths, "Showroom texture resolved: " + ddsPath);
+                                break;
+                            }
+                            LOGI("Showroom DDS unresolved %s: %s", ddsPath.c_str(), resolveError.c_str());
+                        }
+                        if (hasLobbyTexture) break;
+                    }
+                    if (hasLobbyTexture) break;
+                }
+                if (!hasLobbyTexture)
+                    LOGI("No validated PMD/MAT/TOBJ/DDS texture chain for selected showroom mesh");
             }
             if(!hasLobbyMesh) LOGI("No supported static truck PMG found for lobby showroom");
             // Inspect bounded prefixes of model and material companions directly inside base.scs.
@@ -430,6 +507,20 @@ static void pollLoading() {
     if (loadThread.joinable()) loadThread.join();
     ets1::setAssetBrowserData(pendingEntries, assetCatalog);
     if (hasLobbyMesh) ets1::setLobbyModel(pendingLobbyMesh);
+    if (hasLobbyTexture) {
+        std::string error;
+        lobbyTexture = ets1::uploadDdsTexture(pendingLobbyTexture, &error);
+        if (lobbyTexture != 0) {
+            ets1::setLobbyMaterialTexture(lobbyTexture);
+            LOGI("Showroom texture uploaded (%ux%u)",
+                 pendingLobbyTexture.info.width, pendingLobbyTexture.info.height);
+        } else {
+            LOGE("Showroom texture upload failed: %s", error.c_str());
+        }
+        pendingLobbyTexture.rgba.clear();
+        pendingLobbyTexture.rgba.shrink_to_fit();
+        hasLobbyTexture = false;
+    }
     if (hasTexture) {
         std::string error;
         diagnosticTexture = ets1::uploadDdsTexture(pendingTexture, &error);
@@ -497,6 +588,10 @@ static void handleCmd(android_app* app, int32_t cmd) {
              ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
              device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
     } else if (cmd == APP_CMD_TERM_WINDOW) {
+        if (lobbyTexture != 0) {
+            ets1::destroyGlTexture(lobbyTexture);
+            lobbyTexture = 0;
+        }
         if (diagnosticTexture != 0) {
             ets1::destroyGlTexture(diagnosticTexture);
             diagnosticTexture = 0;
@@ -537,6 +632,10 @@ void android_main(android_app* app) {
                                            reinterpret_cast<void**>(&source));
         if (ident >= 0 && source) source->process(app, source);
         if (app->destroyRequested) {
+            if (lobbyTexture != 0 && display != EGL_NO_DISPLAY) {
+                ets1::destroyGlTexture(lobbyTexture);
+                lobbyTexture = 0;
+            }
             if (diagnosticTexture != 0 && display != EGL_NO_DISPLAY) {
                 ets1::destroyGlTexture(diagnosticTexture);
                 diagnosticTexture = 0;
