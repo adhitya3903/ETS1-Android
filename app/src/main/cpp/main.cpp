@@ -619,11 +619,10 @@ static void pollLoading() {
                 LOGE("Showroom material texture upload failed for piece %u: %s",
                      pending.pieceIndex, error.c_str());
             }
-            pending.decoded.rgba.clear();
-            pending.decoded.rgba.shrink_to_fit();
+            // Retain decoded CPU copies until process shutdown. If Android destroys
+            // and recreates the EGL context, pollLoading() can re-upload these maps.
         }
         ets1::setLobbyMaterialTextures(texturesByPiece);
-        pendingLobbyTextures.clear();
     }
     if (hasTexture) {
         std::string error;
@@ -751,6 +750,8 @@ void android_main(android_app* app) {
             musicDataReady.store(false,std::memory_order_release);
             pendingMusicData.clear();
             pendingMusicExtension.clear();
+            pendingLobbyTextures.clear();
+            pendingLobbyMesh.clear();
             gameArchive.close();
             destroyEgl();
             // matikan proses saat Exit supaya tidak ada state lama yang tersisa
