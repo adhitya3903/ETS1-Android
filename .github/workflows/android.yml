@@ -44,6 +44,14 @@ jobs:
             -o /tmp/dds_decode_test
           /tmp/dds_decode_test
 
+      - name: Run offline-first session controller tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \
+            tests/session_controller_test.cpp \
+            app/src/main/cpp/session_controller.cpp \
+            -o /tmp/session_controller_test
+          /tmp/session_controller_test
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
