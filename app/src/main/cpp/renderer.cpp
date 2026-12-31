@@ -290,24 +290,24 @@ void drawFrame(const GraphicsSettings& s) {
       rect(450,430,120,25,.28f,.28f,.29f); label("DEFAULTS",463,438,1.0f);
     } else if (selectedTab == 3) {
       label("AUDIO SETTINGS",85,105,1.65f,.25f,.25f,.25f);
-      label("MASTER VOLUME",85,160,1.35f,.22f,.22f,.22f);
-      slider(350,170,390,s.masterVolume/100.0f);
-      label((std::to_string(s.masterVolume)+"%").c_str(),770,160,1.2f,.28f,.28f,.28f);
-      label("MUSIC VOLUME",85,225,1.35f,.22f,.22f,.22f);
-      slider(350,235,390,s.musicVolume/100.0f);
-      label((std::to_string(s.musicVolume)+"%").c_str(),770,225,1.2f,.28f,.28f,.28f);
-      label("SOUND EFFECTS",85,290,1.35f,.22f,.22f,.22f);
-      slider(350,300,390,s.effectsVolume/100.0f);
-      label((std::to_string(s.effectsVolume)+"%").c_str(),770,290,1.2f,.28f,.28f,.28f);
-      label("REVERSE STEREO",85,290,1.25f,.22f,.22f,.22f);
-      rect(350,282,24,24,.18f,.18f,.18f); if(s.reverseStereo)rect(355,287,14,14,.92f,.92f,.92f);
-      label(s.reverseStereo?"ON":"OFF",395,290,1.1f,.25f,.25f,.25f);
-      label("SOUND EFFECTS",85,335,1.25f,.22f,.22f,.22f);
-      rect(350,327,24,24,.18f,.18f,.18f); if(s.soundEffectsEnabled)rect(355,332,14,14,.92f,.92f,.92f);
-      label(s.soundEffectsEnabled?"ON":"OFF",395,335,1.1f,.25f,.25f,.25f);
-      label("MUSIC",85,380,1.25f,.22f,.22f,.22f);
-      rect(350,372,24,24,.18f,.18f,.18f); if(s.musicEnabled)rect(355,377,14,14,.92f,.92f,.92f);
-      label(s.musicEnabled?"ON":"OFF",395,380,1.1f,.25f,.25f,.25f);
+      label("MASTER VOLUME",85,120,1.25f,.22f,.22f,.22f);
+      slider(350,130,390,s.masterVolume/100.0f);
+      label((std::to_string(s.masterVolume)+"%").c_str(),770,120,1.1f,.28f,.28f,.28f);
+      label("MUSIC VOLUME",85,175,1.25f,.22f,.22f,.22f);
+      slider(350,185,390,s.musicVolume/100.0f);
+      label((std::to_string(s.musicVolume)+"%").c_str(),770,175,1.1f,.28f,.28f,.28f);
+      label("SOUND EFFECTS VOLUME",85,230,1.15f,.22f,.22f,.22f);
+      slider(350,240,390,s.effectsVolume/100.0f);
+      label((std::to_string(s.effectsVolume)+"%").c_str(),770,230,1.1f,.28f,.28f,.28f);
+      label("REVERSE STEREO",85,305,1.2f,.22f,.22f,.22f);
+      rect(350,297,24,24,.18f,.18f,.18f); if(s.reverseStereo)rect(355,302,14,14,.92f,.92f,.92f);
+      label(s.reverseStereo?"ON":"OFF",395,305,1.05f,.25f,.25f,.25f);
+      label("SOUND EFFECTS",85,350,1.2f,.22f,.22f,.22f);
+      rect(350,342,24,24,.18f,.18f,.18f); if(s.soundEffectsEnabled)rect(355,347,14,14,.92f,.92f,.92f);
+      label(s.soundEffectsEnabled?"ON":"OFF",395,350,1.05f,.25f,.25f,.25f);
+      label("MUSIC",85,395,1.2f,.22f,.22f,.22f);
+      rect(350,387,24,24,.18f,.18f,.18f); if(s.musicEnabled)rect(355,392,14,14,.92f,.92f,.92f);
+      label(s.musicEnabled?"ON":"OFF",395,395,1.05f,.25f,.25f,.25f);
       label("Preferences are saved on this device.",85,430,1.0f,.42f,.42f,.42f);
       label("Audio playback engine is not connected yet.",85,455,1.0f,.62f,.42f,.22f);
     } else {
@@ -365,11 +365,12 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     if(lobbyPage==1 && uy>=530 && ux<150){lobbyPage=0;return;}
     if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;return;}
     if (selectedTab == 3) {
-      if (uy >= 145 && uy <= 190 && ux >= 350 && ux <= 740) s.masterVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
-      else if (uy >= 210 && uy <= 255 && ux >= 350 && ux <= 740) s.musicVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
-      else if (uy >= 275 && uy <= 315 && ux >= 340 && ux <= 470) s.reverseStereo = !s.reverseStereo;
-      else if (uy >= 320 && uy <= 360 && ux >= 340 && ux <= 470) s.soundEffectsEnabled = !s.soundEffectsEnabled;
-      else if (uy >= 365 && uy <= 405 && ux >= 340 && ux <= 470) s.musicEnabled = !s.musicEnabled;
+      if (uy >= 105 && uy <= 150 && ux >= 350 && ux <= 740) s.masterVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
+      else if (uy >= 160 && uy <= 205 && ux >= 350 && ux <= 740) s.musicVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
+      else if (uy >= 225 && uy <= 270 && ux >= 350 && ux <= 740) s.effectsVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
+      else if (uy >= 285 && uy <= 325 && ux >= 340 && ux <= 470) s.reverseStereo = !s.reverseStereo;
+      else if (uy >= 330 && uy <= 370 && ux >= 340 && ux <= 470) s.soundEffectsEnabled = !s.soundEffectsEnabled;
+      else if (uy >= 375 && uy <= 415 && ux >= 340 && ux <= 470) s.musicEnabled = !s.musicEnabled;
       return;
     }
     if(selectedTab!=0)return;
