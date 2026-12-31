@@ -10,6 +10,9 @@ int screenW=1, screenH=1;
 float sx=1.f, sy=1.f;
 int selectedTab=0;
 bool dropdownOpen=false;
+GLuint previewTexture=0;
+GLuint previewProgram=0;
+GLint previewPosition=-1, previewUv=-1, previewSampler=-1;
 int dropdownRow=-1;
 float brightness=0.72f;
 const auto launchTime = std::chrono::steady_clock::now();
@@ -57,7 +60,29 @@ void slider(float x,float y,float w,float value) {
     rect(x,y,w,5,.84f,.84f,.84f); rect(x+value*w-5,y-5,10,15,.78f,.78f,.78f);
 }
 }
-bool initRenderer(){ glDisable(GL_DEPTH_TEST); glClearColor(.12f,.15f,.17f,1); return glGetError()==GL_NO_ERROR; }
+bool initRenderer(){
+ glDisable(GL_DEPTH_TEST);
+ const char* vs="attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv; void main(){ gl_Position=vec4(aPos,0.0,1.0); vUv=aUv; }";
+ const char* fs="precision mediump float; varying vec2 vUv; uniform sampler2D uTex; void main(){ gl_FragColor=texture2D(uTex,vUv); }";
+ GLuint v=glCreateShader(GL_VERTEX_SHADER), f=glCreateShader(GL_FRAGMENT_SHADER);
+ glShaderSource(v,1,&vs,nullptr); glCompileShader(v); glShaderSource(f,1,&fs,nullptr); glCompileShader(f);
+ GLint vok=GL_FALSE, fok=GL_FALSE; glGetShaderiv(v,GL_COMPILE_STATUS,&vok); glGetShaderiv(f,GL_COMPILE_STATUS,&fok);
+ if(vok==GL_TRUE && fok==GL_TRUE){ previewProgram=glCreateProgram(); glAttachShader(previewProgram,v); glAttachShader(previewProgram,f); glLinkProgram(previewProgram); GLint ok=GL_FALSE; glGetProgramiv(previewProgram,GL_LINK_STATUS,&ok); if(ok!=GL_TRUE){glDeleteProgram(previewProgram);previewProgram=0;} }
+ glDeleteShader(v); glDeleteShader(f);
+ if(previewProgram){previewPosition=glGetAttribLocation(previewProgram,"aPos");previewUv=glGetAttribLocation(previewProgram,"aUv");previewSampler=glGetUniformLocation(previewProgram,"uTex");}
+ glClearColor(.12f,.15f,.17f,1); return glGetError()==GL_NO_ERROR;
+}
+void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
+void drawTexturePreview(){
+ if(!previewTexture || !previewProgram || previewPosition<0 || previewUv<0 || previewSampler<0)return;
+ const float x0=700.f*sx,x1=970.f*sx,y0=100.f*sy,y1=300.f*sy;
+ const float l=2.f*x0/screenW-1.f,r=2.f*x1/screenW-1.f,t=1.f-2.f*y0/screenH,b=1.f-2.f*y1/screenH;
+ const GLfloat vertices[]={l,b,0,1,r,b,1,1,l,t,0,0,r,t,1,0};
+ glUseProgram(previewProgram); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,previewTexture); glUniform1i(previewSampler,0);
+ glEnableVertexAttribArray((GLuint)previewPosition); glEnableVertexAttribArray((GLuint)previewUv);
+ glVertexAttribPointer((GLuint)previewPosition,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vertices); glVertexAttribPointer((GLuint)previewUv,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vertices+2);
+ glDrawArrays(GL_TRIANGLE_STRIP,0,4); glDisableVertexAttribArray((GLuint)previewPosition); glDisableVertexAttribArray((GLuint)previewUv); glBindTexture(GL_TEXTURE_2D,0); glUseProgram(0);
+}
 void resizeRenderer(int width,int height){screenW=width;screenH=height;glViewport(0,0,width,height);sx=width/1024.f;sy=height/600.f;}
 void drawFrame(const GraphicsSettings& s) {
     const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - launchTime).count();
@@ -102,6 +127,7 @@ void drawFrame(const GraphicsSettings& s) {
     }
     rect(38,562,130,0,.8f,.8f,.8f);
     label("CLOSE",40,540,1.35f,.35f,.35f,.35f);
+    if(previewTexture){ rect(690,80,290,235,.12f,.13f,.15f); label("DDS PREVIEW",710,85,1.2f,.95f,.78f,.40f); drawTexturePreview(); }
 }
 void handleTouch(float x,float y,int action,GraphicsSettings& s){
     if(action!=1)return;
@@ -118,5 +144,5 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     else if(ux>=315&&ux<=440&&uy>=430&&uy<=460){/* Apply is persisted by activity layer. */}
     else if(ux>=450&&ux<=575&&uy>=430&&uy<=460){s=makePreset(Preset::Auto,detectDeviceCapabilities());}
 }
-void shutdownRenderer(){}
+void shutdownRenderer(){if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;}
 }
