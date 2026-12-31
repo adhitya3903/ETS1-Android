@@ -130,8 +130,8 @@ jobs:
 
       - name: Verify APK packages and signing
         run: |
-          STANDARD="app/build/outputs/apk/standard/debug/Euro-Truck-Simulator-standardDebug.apk"
-          LEGACY="app/build/outputs/apk/legacyKitkat/debug/Euro-Truck-Simulator-legacyKitkatDebug.apk"
+          STANDARD="app/build/outputs/apk/standard/debug/Euro-Haul-Simulator-standardDebug.apk"
+          LEGACY="app/build/outputs/apk/legacyKitkat/debug/Euro-Haul-Simulator-legacyKitkatDebug.apk"
           test -s "$STANDARD"
           test -s "$LEGACY"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$STANDARD" | grep -F "package: name='com.ets1.mobile.port' versionCode='5' versionName='0.1.4'"

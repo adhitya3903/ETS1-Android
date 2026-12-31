@@ -280,7 +280,7 @@ void drawLobby(int active){
         for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
         rect(0,540,1024,60,.91f,.91f,.91f);
     }
-    labelC("EURO HAUL",512,42,2.8f,1.f,.60f,0.f);
+    labelC("EURO TRUCK SIMULATOR",512,42,2.8f,1.f,.60f,0.f);
     rect(440,88,144,28,.72f,.08f,.10f);
     labelC("SIMULATOR",512,95,1.4f);
     if(lobbyPage==0 && !lobbyModelReady) labelC(showroomStatus.c_str(),512,285,1.05f,.42f,.42f,.42f);
