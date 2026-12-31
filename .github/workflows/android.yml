@@ -52,6 +52,13 @@ jobs:
             -o /tmp/session_controller_test
           /tmp/session_controller_test
 
+      - name: Run frame telemetry regression tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \
+            tests/frame_stats_test.cpp app/src/main/cpp/frame_stats.cpp \
+            -o /tmp/frame_stats_test
+          /tmp/frame_stats_test
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
