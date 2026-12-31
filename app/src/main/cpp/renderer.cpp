@@ -353,20 +353,43 @@ void setLobbyModel(const StaticMesh& mesh){
     if(lobbyIndexBuffer)glDeleteBuffers(1,&lobbyIndexBuffer);
     lobbyVertexBuffer=lobbyIndexBuffer=0;lobbyIndexCount=0;lobbySubmeshes.clear();lobbyModelReady=false;
     if(mesh.positions.size()<9||mesh.indices.size()<3||mesh.positions.size()%3!=0)return;
-    std::vector<float> interleaved;
+
     const size_t count=mesh.positions.size()/3;
+    std::vector<float> normals=mesh.normals;
+    if(normals.size()!=mesh.positions.size()) normals.assign(mesh.positions.size(),0.f);
+    std::vector<float> generated(normals.size(),0.f);
+    for(size_t i=0;i+2<mesh.indices.size();i+=3){
+        const size_t ia=mesh.indices[i], ib=mesh.indices[i+1], ic=mesh.indices[i+2];
+        if(ia>=count||ib>=count||ic>=count) continue;
+        const float ax=mesh.positions[ib*3]-mesh.positions[ia*3];
+        const float ay=mesh.positions[ib*3+1]-mesh.positions[ia*3+1];
+        const float az=mesh.positions[ib*3+2]-mesh.positions[ia*3+2];
+        const float bx=mesh.positions[ic*3]-mesh.positions[ia*3];
+        const float by=mesh.positions[ic*3+1]-mesh.positions[ia*3+1];
+        const float bz=mesh.positions[ic*3+2]-mesh.positions[ia*3+2];
+        const float nx=ay*bz-az*by, ny=az*bx-ax*bz, nz=ax*by-ay*bx;
+        for(size_t v:{ia,ib,ic}){generated[v*3]+=nx;generated[v*3+1]+=ny;generated[v*3+2]+=nz;}
+    }
+
+    std::vector<float> interleaved;
     interleaved.reserve(count*8);
     float minV[3]={std::numeric_limits<float>::max(),std::numeric_limits<float>::max(),std::numeric_limits<float>::max()};
     float maxV[3]={-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max()};
     for(size_t i=0;i<count;i++)for(size_t k=0;k<3;k++){
         const float v=mesh.positions[i*3+k];
+        if(!std::isfinite(v)){__android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom","Rejecting mesh: non-finite position at vertex %zu",i);return;}
         minV[k]=std::min(minV[k],v);maxV[k]=std::max(maxV[k],v);
     }
     for(size_t i=0;i<count;i++){
         for(size_t k=0;k<3;k++)interleaved.push_back(mesh.positions[i*3+k]);
-        for(size_t k=0;k<3;k++)interleaved.push_back(i*3+k<mesh.normals.size()?mesh.normals[i*3+k]:0.f);
-        interleaved.push_back(i*2<mesh.texcoords.size()?mesh.texcoords[i*2]:0.f);
-        interleaved.push_back(i*2+1<mesh.texcoords.size()?mesh.texcoords[i*2+1]:0.f);
+        float nx=normals[i*3],ny=normals[i*3+1],nz=normals[i*3+2];
+        const float n2=nx*nx+ny*ny+nz*nz;
+        if(!std::isfinite(n2)||n2<1.0e-10f){nx=generated[i*3];ny=generated[i*3+1];nz=generated[i*3+2];}
+        const float length=std::sqrt(std::max(1.0e-20f,nx*nx+ny*ny+nz*nz));
+        interleaved.push_back(nx/length);interleaved.push_back(ny/length);interleaved.push_back(nz/length);
+        const float u=i*2<mesh.texcoords.size()?mesh.texcoords[i*2]:0.f;
+        const float v=i*2+1<mesh.texcoords.size()?mesh.texcoords[i*2+1]:0.f;
+        interleaved.push_back(std::isfinite(u)?u:0.f);interleaved.push_back(std::isfinite(v)?v:0.f);
     }
     for(int k=0;k<3;k++)lobbyCenter[k]=(minV[k]+maxV[k])*.5f;
     const float maxDim=std::max({maxV[0]-minV[0],maxV[1]-minV[1],maxV[2]-minV[2],.01f});
@@ -380,6 +403,8 @@ void setLobbyModel(const StaticMesh& mesh){
     lobbySubmeshes=mesh.sections;
     if(lobbySubmeshes.empty()) lobbySubmeshes.push_back({0u,static_cast<uint32_t>(mesh.indices.size()),0u});
     lobbyModelReady=true;
+    __android_log_print(ANDROID_LOG_INFO,"ETS1Showroom","Prepared mesh: vertices=%zu triangles=%zu sections=%zu scale=%.4f",
+        count,mesh.indices.size()/3,lobbySubmeshes.size(),lobbyModelScale);
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
 void setLobbyMaterialTexture(unsigned int texture){lobbyMaterialTexture=(GLuint)texture;}
