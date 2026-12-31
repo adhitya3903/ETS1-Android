@@ -9,6 +9,8 @@ namespace {
 int screenW=1, screenH=1;
 float sx=1.f, sy=1.f;
 int selectedTab=0;
+int lobbyPage=0; // 0 lobby, 1 options, 2 load-game panel, 3 credits, 4 confirmation
+
 bool dropdownOpen=false;
 GLuint previewTexture=0;
 GLuint previewProgram=0;
@@ -119,6 +121,58 @@ void drawFrame(const GraphicsSettings& s) {
         rect(388,421,248,4,.80f,.80f,.80f);
         return;
     }
+    glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
+    // ETS1 PC-inspired main lobby. The original 3D truck stage will be connected
+    // after the legacy PMG/PMD model and material pipeline is implemented.
+    if (lobbyPage == 0) {
+      // Soft floor band and subtle stage grid.
+      rect(0,475,1024,125,.93f,.93f,.92f);
+      for(int gx=330;gx<700;gx+=28) rect((float)gx,180,1,300,.91f,.91f,.90f);
+      for(int gy=180;gy<480;gy+=28) rect(300,(float)gy,420,1,.92f,.92f,.91f);
+      label("EURO TRUCK",410,54,2.6f,1.0f,.61f,.02f);
+      label("SIMULATOR",442,92,1.8f,.72f,.08f,.10f);
+      // Temporary stage marker: no fake 3D truck is drawn while the real game model
+      // loader is still being built.
+      label("ETS1 TRUCK SHOWROOM",365,270,1.5f,.58f,.58f,.57f);
+      label("3D ASSET PIPELINE NEXT",370,300,1.15f,.72f,.55f,.30f);
+      const char* menu[]={"NEW GAME","LOAD GAME","OPTIONS","CREDITS","QUIT GAME"};
+      const float mx[]={45,225,445,655,850};
+      const float mw[]={145,165,130,125,145};
+      for(int i=0;i<5;i++){
+        label(menu[i],mx[i],493,1.55f,.95f,.57f,.08f);
+        rect(mx[i],518,mw[i],2,.94f,.78f,.45f);
+      }
+      label("SCS SOFTWARE",445,555,1.0f,.45f,.45f,.44f);
+      label("1.3",950,566,1.0f,.95f,.62f,.12f);
+      return;
+    }
+    if (lobbyPage == 2) {
+      rect(0,0,1024,600,1.f,1.f,1.f);
+      label("EURO TRUCK",410,54,2.6f,1.0f,.61f,.02f);
+      rect(285,105,454,385,.84f,.84f,.83f);
+      rect(295,115,434,365,.98f,.98f,.97f);
+      label("LOAD GAME",435,128,1.8f,.91f,.55f,.08f);
+      rect(315,165,394,250,.55f,.55f,.54f);
+      label("NO SAVE GAMES FOUND",385,270,1.5f,.95f,.95f,.95f);
+      label("SAVE / LOAD SUPPORT IS COMING LATER",340,300,1.0f,.92f,.92f,.92f);
+      label("CLOSE",315,445,1.3f,.35f,.35f,.35f);
+      return;
+    }
+    if (lobbyPage == 3) {
+      label("CREDITS",450,130,2.0f,.95f,.60f,.08f);
+      label("HACHIROKU OFFICIAL",380,220,1.8f,.25f,.35f,.48f);
+      label("UNOFFICIAL ANDROID PORT PROJECT",340,265,1.1f,.4f,.4f,.4f);
+      label("BACK",60,540,1.4f,.35f,.35f,.35f);
+      return;
+    }
+    if (lobbyPage == 4) {
+      rect(280,205,464,175,.78f,.78f,.77f);
+      rect(290,215,444,155,.96f,.96f,.95f);
+      label("QUIT GAME?",425,250,1.8f,.25f,.25f,.25f);
+      label("BACK",365,315,1.5f,.35f,.35f,.35f);
+      label("QUIT",585,315,1.5f,.95f,.55f,.08f);
+      return;
+    }
     glClearColor(.84f,.84f,.82f,1); glClear(GL_COLOR_BUFFER_BIT);
     // PC-inspired translucent options window, with safe margins for portrait and landscape.
     rect(26,24,972,552,.98f,.98f,.97f);
@@ -151,6 +205,19 @@ void drawFrame(const GraphicsSettings& s) {
 void handleTouch(float x,float y,int action,GraphicsSettings& s){
     if(action!=1)return;
     const float ux=x/sx, uy=y/sy;
+    if(lobbyPage==0){
+      if(uy>=475&&uy<=555){
+        if(ux<205){lobbyPage=4;}
+        else if(ux<420){lobbyPage=2;}
+        else if(ux<625){lobbyPage=1;selectedTab=0;}
+        else if(ux<825){lobbyPage=3;}
+        else {lobbyPage=4;}
+      }
+      return;
+    }
+    if(lobbyPage==2 || lobbyPage==3){if(uy>420 || uy<80)lobbyPage=0;return;}
+    if(lobbyPage==4){if(uy>285){lobbyPage=0;}return;}
+    if(lobbyPage==1 && uy>=530 && ux<150){lobbyPage=0;return;}
     if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;return;}
     if(selectedTab!=0)return;
     if(ux>=315&&ux<=505&&uy>=102&&uy<=128){s.renderScalePercent=s.renderScalePercent>=100?75:100;s.preset=Preset::Custom;}
