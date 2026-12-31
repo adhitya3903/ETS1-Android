@@ -8,6 +8,7 @@
 #include "scs_asset_catalog.h"
 #include "font_renderer.h"
 #include "frame_stats.h"
+#include "png_asset_texture.h"
 
 namespace ets1 {
 namespace {
@@ -23,6 +24,7 @@ size_t browserPage=0;
 bool dropdownOpen=false;
 bool quitRequested=false;
 GLuint previewTexture=0;
+GLuint hachirokuSplashTexture=0;
 GLuint previewProgram=0;
 GLint previewPosition=-1, previewUv=-1, previewSampler=-1;
 int dropdownRow=-1;
@@ -95,7 +97,7 @@ Preset nextPreset(Preset current) {
     }
 }
 }
-bool initRenderer(){
+bool initRenderer(AAssetManager* assetManager){
  glDisable(GL_DEPTH_TEST);
  const char* vs="attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv; void main(){ gl_Position=vec4(aPos,0.0,1.0); vUv=aUv; }";
  const char* fs="precision mediump float; varying vec2 vUv; uniform sampler2D uTex; void main(){ gl_FragColor=texture2D(uTex,vUv); }";
@@ -105,7 +107,10 @@ bool initRenderer(){
  if(vok==GL_TRUE && fok==GL_TRUE){ previewProgram=glCreateProgram(); glAttachShader(previewProgram,v); glAttachShader(previewProgram,f); glLinkProgram(previewProgram); GLint ok=GL_FALSE; glGetProgramiv(previewProgram,GL_LINK_STATUS,&ok); if(ok!=GL_TRUE){glDeleteProgram(previewProgram);previewProgram=0;} }
  glDeleteShader(v); glDeleteShader(f);
  if(previewProgram){previewPosition=glGetAttribLocation(previewProgram,"aPos");previewUv=glGetAttribLocation(previewProgram,"aUv");previewSampler=glGetUniformLocation(previewProgram,"uTex");}
- glClearColor(.12f,.15f,.17f,1); initTextRenderer(); return glGetError()==GL_NO_ERROR;
+ glClearColor(.12f,.15f,.17f,1); initTextRenderer();
+ hachirokuSplashTexture=loadPngAssetTexture(assetManager,"hachiroku_splash.png.b64");
+ if(!hachirokuSplashTexture) __android_log_print(ANDROID_LOG_ERROR,"ETS1Splash","Hachiroku splash texture unavailable; using fallback");
+ return glGetError()==GL_NO_ERROR;
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
 void drawTexturePreviewAt(float x,float y,float w,float h){
@@ -126,17 +131,20 @@ void drawFrame(const GraphicsSettings& s) {
     // Phase 1: Hachiroku port splash. Phase 2: ETS1-style loading screen.
     if (elapsed < 2.8f) {
         glClearColor(.025f,.045f,.065f,1); glClear(GL_COLOR_BUFFER_BIT);
-        rect(0,0,1024,7,.68f,.52f,.28f);
-        rect(160,145,704,310,.07f,.10f,.14f);
-        rect(160,145,704,3,.68f,.52f,.28f);
-        label("AN UNOFFICIAL ANDROID PROJECT",330,205,1.35f,.72f,.68f,.55f);
-        label("EURO TRUCK SIMULATOR 1",300,255,2.0f,.94f,.94f,.91f);
-        rect(375,300,274,2,.68f,.52f,.28f);
-        label("MOBILE PORT",420,325,2.0f,.85f,.70f,.42f);
-        label("A PORTING PROJECT BY",380,380,1.25f,.68f,.73f,.77f);
-        label("HACHIROKU OFFICIAL",365,410,1.8f,.96f,.96f,.94f);
-        label("BUILT FOR THE ROAD. REIMAGINED FOR ANDROID.",270,500,1.0f,.62f,.68f,.73f);
-        drawPerformanceHud();
+        if (hachirokuSplashTexture && previewProgram && previewPosition>=0 && previewUv>=0 && previewSampler>=0) {
+            const GLfloat vertices[]={-1.f,-1.f,0.f,1.f, 1.f,-1.f,1.f,1.f, -1.f,1.f,0.f,0.f, 1.f,1.f,1.f,0.f};
+            glUseProgram(previewProgram); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,hachirokuSplashTexture); glUniform1i(previewSampler,0);
+            glEnableVertexAttribArray((GLuint)previewPosition); glEnableVertexAttribArray((GLuint)previewUv);
+            glVertexAttribPointer((GLuint)previewPosition,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vertices);
+            glVertexAttribPointer((GLuint)previewUv,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vertices+2);
+            glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+            glDisableVertexAttribArray((GLuint)previewPosition); glDisableVertexAttribArray((GLuint)previewUv); glBindTexture(GL_TEXTURE_2D,0); glUseProgram(0);
+        } else {
+            rect(0,0,1024,7,.68f,.52f,.28f);
+            rect(160,145,704,310,.07f,.10f,.14f);
+            label("HACHIROKU OFFICIAL",365,255,1.8f,.96f,.96f,.94f);
+            label("EURO TRUCK SIMULATOR 1",300,300,1.6f,.94f,.94f,.91f);
+        }
         return;
     }
     if (elapsed < 6.4f) {
@@ -423,5 +431,5 @@ void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCata
     else if (browserPage >= pageCount) browserPage = pageCount - 1;
 }
 bool consumeQuitRequest(){const bool requested=quitRequested;quitRequested=false;return requested;}
-void shutdownRenderer(){shutdownTextRenderer();if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
+void shutdownRenderer(){shutdownTextRenderer();if(hachirokuSplashTexture){glDeleteTextures(1,&hachirokuSplashTexture);hachirokuSplashTexture=0;}if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
 }
