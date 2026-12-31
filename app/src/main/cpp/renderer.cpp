@@ -29,6 +29,7 @@ AssetCatalog browserCatalog;
 size_t browserPage=0;
 
 bool dropdownOpen=false;
+int dropdownRow=-1;
 bool quitRequested=false;
 GLuint previewTexture=0;
 GLuint hachirokuSplashTexture=0;
@@ -36,7 +37,7 @@ GLuint previewProgram=0;
 GLint previewPosition=-1, previewUv=-1, previewSampler=-1;
 int dropdownRow=-1;
 float brightness=0.72f;
-const auto launchTime = std::chrono::steady_clock::now();
+auto launchTime = std::chrono::steady_clock::now();
 FrameStats frameStats;
 
 
@@ -73,7 +74,7 @@ void glyph(char c,float x,float y,float scale,float r,float g,float b) {
       if(font[idx][row]&(1<<(4-col))) rect(x+col*scale,y+row*scale,scale,scale,r,g,b);
 }
 void label(const char* s,float x,float y,float scale,float r=.96f,float g=.96f,float b=.96f){
-    if(textRendererReady()){ drawText(s,x,y,scale,r,g,b); return; }
+    if(textRendererReady()){ drawText(s,x,y,scale*1.22f,r,g,b); return; }
     for(;*s;s++,x+=6*scale) glyph(*s,x,y,scale,r,g,b);
 }
 
@@ -114,6 +115,7 @@ bool initRenderer(AAssetManager* assetManager){
  if(vok==GL_TRUE && fok==GL_TRUE){ previewProgram=glCreateProgram(); glAttachShader(previewProgram,v); glAttachShader(previewProgram,f); glLinkProgram(previewProgram); GLint ok=GL_FALSE; glGetProgramiv(previewProgram,GL_LINK_STATUS,&ok); if(ok!=GL_TRUE){glDeleteProgram(previewProgram);previewProgram=0;} }
  glDeleteShader(v); glDeleteShader(f);
  if(previewProgram){previewPosition=glGetAttribLocation(previewProgram,"aPos");previewUv=glGetAttribLocation(previewProgram,"aUv");previewSampler=glGetUniformLocation(previewProgram,"uTex");}
+ launchTime = std::chrono::steady_clock::now();
  glClearColor(.12f,.15f,.17f,1); initTextRenderer();
  hachirokuSplashTexture=loadImageAssetTexture(assetManager,"hachiroku_splash.png.b64");
  if(!hachirokuSplashTexture) __android_log_print(ANDROID_LOG_ERROR,"ETS1Splash","Hachiroku splash texture unavailable; using fallback");
@@ -361,6 +363,21 @@ void drawFrame(const GraphicsSettings& s) {
       label("This section is reserved for the complete ETS1",85,205,1.1f,.42f,.42f,.42f);
       label("keyboard, controller and gameplay settings.",85,232,1.1f,.42f,.42f,.42f);
     }
+    if (dropdownOpen && selectedTab == 0 && dropdownRow >= 0) {
+      const char* choices[6] = {};
+      int count = 0;
+      if (dropdownRow == 0) { const char* v[]={"50%","75%","100%","125%","150%"}; for(int i=0;i<5;i++)choices[i]=v[i]; count=5; }
+      else if (dropdownRow == 1) { const char* v[]={"OFF","2X","4X"}; for(int i=0;i<3;i++)choices[i]=v[i]; count=3; }
+      else if (dropdownRow == 2) { const char* v[]={"LOW","MEDIUM","HIGH"}; for(int i=0;i<3;i++)choices[i]=v[i]; count=3; }
+      else if (dropdownRow == 3) { const char* v[]={"LOW","NORMAL","HIGH","ULTRA"}; for(int i=0;i<4;i++)choices[i]=v[i]; count=4; }
+      else if (dropdownRow == 4) { const char* v[]={"AUTO","VERY LOW","LOW","MEDIUM","HIGH","ULTRA"}; for(int i=0;i<6;i++)choices[i]=v[i]; count=6; }
+      const float popupY = dropdownRow==0?130.f:dropdownRow==1?210.f:dropdownRow==2?290.f:dropdownRow==3?330.f:420.f;
+      rect(315,popupY,190,static_cast<float>(count)*30.f,.16f,.17f,.18f);
+      for(int i=0;i<count;i++) {
+        rect(318,popupY+static_cast<float>(i)*30.f,184,29,.23f,.24f,.25f);
+        label(choices[i],330,popupY+static_cast<float>(i)*30.f+9,1.1f,.98f,.98f,.96f);
+      }
+    }
     rect(38,562,130,0,.8f,.8f,.8f);
     label("CLOSE",40,540,1.35f,.35f,.35f,.35f);
     if(previewTexture){ rect(690,80,290,235,.12f,.13f,.15f); label("DDS PREVIEW",710,85,1.2f,.95f,.78f,.40f); drawTexturePreviewAt(700,115,270,190); }
@@ -435,7 +452,21 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(lobbyPage==1 && uy>=530 && ux<150){lobbyPage=0;return;}
-    if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;return;}
+    if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;dropdownOpen=false;dropdownRow=-1;return;}
+    if (dropdownOpen && selectedTab == 0 && dropdownRow >= 0) {
+      const float popupY = dropdownRow==0?130.f:dropdownRow==1?210.f:dropdownRow==2?290.f:dropdownRow==3?330.f:420.f;
+      const int count = dropdownRow==0?5:dropdownRow==1?3:dropdownRow==2?3:dropdownRow==3?4:6;
+      if (ux>=315 && ux<=505 && uy>=popupY && uy<popupY+count*30.f) {
+        const int choice=static_cast<int>((uy-popupY)/30.f);
+        if(dropdownRow==0){ const int values[]={50,75,100,125,150}; s.renderScalePercent=values[choice]; }
+        else if(dropdownRow==1) s.antiAliasing=choice==0?0:choice==1?1:2;
+        else if(dropdownRow==2) s.shadowQuality=choice+1;
+        else if(dropdownRow==3) s.textureQuality=choice;
+        else { const Preset values[]={Preset::Auto,Preset::VeryLow,Preset::Low,Preset::Medium,Preset::High,Preset::Ultra}; s=makePreset(values[choice],detectDeviceCapabilities()); }
+        s.preset=Preset::Custom;
+      }
+      dropdownOpen=false; dropdownRow=-1; return;
+    }
     if (selectedTab == 3) {
       if (uy >= 105 && uy <= 150 && ux >= 350 && ux <= 740) s.masterVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
       else if (uy >= 160 && uy <= 205 && ux >= 350 && ux <= 740) s.musicVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
@@ -446,20 +477,14 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(selectedTab!=0)return;
-    if(ux>=315&&ux<=505&&uy>=102&&uy<=128){
-      if(s.renderScalePercent<75)s.renderScalePercent=75;
-      else if(s.renderScalePercent<100)s.renderScalePercent=100;
-      else if(s.renderScalePercent<125)s.renderScalePercent=125;
-      else s.renderScalePercent=50;
-      s.preset=Preset::Custom;
-    }
+    if(ux>=315&&ux<=505&&uy>=102&&uy<=128){dropdownOpen=true;dropdownRow=0;return;}
+    else if(ux>=315&&ux<=505&&uy>=182&&uy<=208){dropdownOpen=true;dropdownRow=1;return;}
+    else if(ux>=315&&ux<=505&&uy>=262&&uy<=288){dropdownOpen=true;dropdownRow=2;return;}
+    else if(ux>=315&&ux<=505&&uy>=302&&uy<=328){dropdownOpen=true;dropdownRow=3;return;}
+    else if(ux>=315&&ux<=505&&uy>=392&&uy<=420){dropdownOpen=true;dropdownRow=4;return;}
     else if(ux>=315&&ux<=355&&uy>=140&&uy<=170){s.vsync=!s.vsync;s.preset=Preset::Custom;}
-    else if(ux>=315&&ux<=505&&uy>=182&&uy<=208){s.antiAliasing=s.antiAliasing?0:1;s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=675&&uy>=225&&uy<=255){brightness=std::max(0.f,std::min(1.f,(ux-315)/360.f));s.preset=Preset::Custom;}
-    else if(ux>=315&&ux<=505&&uy>=262&&uy<=288){s.shadowQuality=(s.shadowQuality+1)%4;s.preset=Preset::Custom;}
-    else if(ux>=315&&ux<=505&&uy>=302&&uy<=328){s.textureQuality=(s.textureQuality+1)%4;s.preset=Preset::Custom;}
     else if(ux>=315&&ux<=675&&uy>=345&&uy<=375){s.renderScalePercent=50+(int)((ux-315)/360*100);s.preset=Preset::Custom;}
-    else if(ux>=315&&ux<=505&&uy>=392&&uy<=420){s=makePreset(nextPreset(s.preset),detectDeviceCapabilities());}
     else if(ux>=315&&ux<=440&&uy>=430&&uy<=460){/* Settings are saved by the activity layer after each touch. */}
     else if(ux>=450&&ux<=575&&uy>=430&&uy<=460){s=makePreset(Preset::Auto,detectDeviceCapabilities());}
 }
