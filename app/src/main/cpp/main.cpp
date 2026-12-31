@@ -128,7 +128,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
                 std::string textureError;
                 if (ets1::loadDdsRgba8(gameArchive, entry.name, decoded, &textureError)) {
                     diagnosticTexture = ets1::uploadDdsTexture(decoded, &textureError);
-                    if (diagnosticTexture != 0) {
+                    if (diagnosticTexture != 0) { ets1::setDiagnosticTexture(diagnosticTexture);
                         LOGI("DDS diagnostic upload OK: %s (%ux%u, %zu RGBA bytes)",
                              entry.name.c_str(), decoded.info.width, decoded.info.height,
                              decoded.rgba.size());
