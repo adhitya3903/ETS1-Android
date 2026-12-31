@@ -1,6 +1,7 @@
 #include "scs_archive.h"
 #include <algorithm>
 #include <limits>
+#include <zlib.h>
 
 namespace ets1 {
 namespace {
@@ -121,8 +122,8 @@ bool ScsArchive::readFile(const std::string& path, std::vector<uint8_t>& output,
     if (!file_) { setError(error, "Archive is not open"); return false; }
     const Entry* entry = find(path);
     if (!entry) { setError(error, "Entry not found"); return false; }
-    if (entry->compression != 0 || entry->compressedSize != entry->size) {
-        setError(error, "Entry uses compression; this reader currently supports stored entries only");
+    if (entry->compression != 0 && entry->compression != 8) {
+        setError(error, "Unsupported ZIP compression method");
         return false;
     }
 
@@ -143,9 +144,38 @@ bool ScsArchive::readFile(const std::string& path, std::vector<uint8_t>& output,
     if (std::fseek(file_, static_cast<long>(dataOffset), SEEK_SET) != 0) {
         setError(error, "Unable to seek to entry data"); return false;
     }
+    std::vector<uint8_t> compressed(entry->compressedSize);
+    if (entry->compressedSize &&
+        std::fread(compressed.data(), 1, entry->compressedSize, file_) != entry->compressedSize) {
+        setError(error, "Truncated entry data");
+        return false;
+    }
+    if (entry->compression == 0) {
+        if (entry->compressedSize != entry->size) {
+            setError(error, "Invalid stored ZIP entry size");
+            return false;
+        }
+        output = std::move(compressed);
+        return true;
+    }
+
     output.resize(entry->size);
-    if (entry->size && std::fread(output.data(), 1, entry->size, file_) != entry->size) {
-        output.clear(); setError(error, "Truncated entry data"); return false;
+    z_stream stream{};
+    stream.next_in = compressed.empty() ? Z_NULL : compressed.data();
+    stream.avail_in = static_cast<uInt>(compressed.size());
+    stream.next_out = output.empty() ? Z_NULL : output.data();
+    stream.avail_out = static_cast<uInt>(output.size());
+    if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) {
+        output.clear();
+        setError(error, "Unable to initialize ZIP deflate decoder");
+        return false;
+    }
+    const int result = inflate(&stream, Z_FINISH);
+    inflateEnd(&stream);
+    if (result != Z_STREAM_END || stream.total_out != entry->size) {
+        output.clear();
+        setError(error, "ZIP deflate stream is invalid or incomplete");
+        return false;
     }
     return true;
 }
@@ -157,8 +187,15 @@ bool ScsArchive::readPrefix(const std::string& path, size_t maxBytes,
     if (!file_) { setError(error, "Archive is not open"); return false; }
     const Entry* entry = find(path);
     if (!entry) { setError(error, "Entry not found"); return false; }
+    if (entry->compression == 8) {
+        std::vector<uint8_t> full;
+        if (!readFile(path, full, error)) return false;
+        const size_t amount = std::min(maxBytes, full.size());
+        output.assign(full.begin(), full.begin() + static_cast<std::ptrdiff_t>(amount));
+        return true;
+    }
     if (entry->compression != 0 || entry->compressedSize != entry->size) {
-        setError(error, "Entry uses compression; prefix reader supports stored entries only");
+        setError(error, "Unsupported ZIP compression method");
         return false;
     }
     uint8_t local[30];
