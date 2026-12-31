@@ -335,23 +335,30 @@ static void loadGameData(std::string filesPath) {
                 ets1::appendGameLog(storagePaths,"Truck companion inventory completed for "+lobbyModelPath);
             }
             if(!hasLobbyMesh) LOGI("No supported static truck PMG found for lobby showroom");
-            // Inspect small prefixes of real model entries directly inside base.scs.
-            // This is format discovery only; it never extracts full models to storage.
+            // Inspect bounded prefixes of model and material companions directly inside base.scs.
+            // Prefer the selected truck directory so format discovery follows real Scania assets.
+            const size_t selectedSlash=lobbyModelPath.find_last_of("/\\\\");
+            const std::string selectedDir=selectedSlash==std::string::npos
+                ? std::string() : lobbyModelPath.substr(0,selectedSlash+1);
             size_t modelSamples = 0;
             for (const auto& entry : gameArchive.entries()) {
+                if (!selectedDir.empty() &&
+                    (entry.name.size()<=selectedDir.size() ||
+                     entry.name.compare(0,selectedDir.size(),selectedDir)!=0)) continue;
                 const size_t dot = entry.name.find_last_of('.');
                 if (dot == std::string::npos) continue;
                 std::string extension = entry.name.substr(dot);
                 std::transform(extension.begin(), extension.end(), extension.begin(),
                                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-                if (extension != ".pmg" && extension != ".pmd" && extension != ".pma") continue;
+                if (extension != ".pmg" && extension != ".pmd" && extension != ".pma" &&
+                    extension != ".mat" && extension != ".tobj" && extension != ".dds") continue;
                 std::vector<uint8_t> prefix;
                 std::string modelError;
-                if (!gameArchive.readPrefix(entry.name, 24, prefix, &modelError)) {
-                    LOGI("Model probe skipped %s: %s", entry.name.c_str(), modelError.c_str());
+                if (!gameArchive.readPrefix(entry.name, 32, prefix, &modelError)) {
+                    LOGI("Asset probe skipped %s: %s", entry.name.c_str(), modelError.c_str());
                     continue;
                 }
-                char hex[24 * 3 + 1] = {};
+                char hex[32 * 3 + 1] = {};
                 size_t pos = 0;
                 for (uint8_t byte : prefix) {
                     const int written = std::snprintf(hex + pos, sizeof(hex) - pos,
@@ -359,11 +366,12 @@ static void loadGameData(std::string filesPath) {
                     if (written <= 0 || static_cast<size_t>(written) >= sizeof(hex) - pos) break;
                     pos += static_cast<size_t>(written);
                 }
-                LOGI("Asset header probe %s size=%u prefix=%s", entry.name.c_str(), entry.size, hex);
+                LOGI("Truck asset probe %s type=%s size=%u prefix=%s",
+                     entry.name.c_str(), extension.c_str(), entry.size, hex);
                 ++modelSamples;
-                if (modelSamples >= 8) break;
+                if (modelSamples >= 24) break;
             }
-            LOGI("Model/animation header probe inspected %zu entries (max 24 bytes each)", modelSamples);
+            LOGI("Truck asset header probe inspected %zu entries (max 32 bytes each)", modelSamples);
             // Diagnostic milestone: decode and upload one real DDS from base.scs.
             // The texture is not yet connected to a visible 3D scene.
             size_t ddsCandidatesChecked = 0;
