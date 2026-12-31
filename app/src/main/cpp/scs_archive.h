@@ -32,6 +32,9 @@ public:
     const Entry* find(const std::string& path) const;
     bool readFile(const std::string& path, std::vector<uint8_t>& output,
                   std::string* error = nullptr) const;
+    // Reads only the first maxBytes of an uncompressed archive entry.
+    bool readPrefix(const std::string& path, size_t maxBytes, std::vector<uint8_t>& output,
+                    std::string* error = nullptr) const;
 
 private:
     FILE* file_ = nullptr;
