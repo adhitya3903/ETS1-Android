@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <map>
 #include "renderer.h"
 #include <GLES2/gl2.h>
 #include <algorithm>
@@ -91,13 +93,83 @@ void glyph(char c,float x,float y,float scale,float r,float g,float b) {
     for(int row=0;row<7;row++) for(int col=0;col<5;col++)
       if(font[idx][row]&(1<<(4-col))) rect(x+col*scale,y+row*scale,scale,scale,r,g,b);
 }
+int gp[6]={0,1,0,0,0,0}; // bahasa, transmisi, indikator, spion, lelah, tutorial
+std::string prefsPath;
+const char* tr(const char* s){
+  static const std::map<std::string,const char*> id={
+  {"New Game","Game Baru"},
+  {"Load Game","Muat Game"},
+  {"Options","Opsi"},
+  {"Credits","Kredit"},
+  {"Quit Game","Keluar"},
+  {"Confirmation","Konfirmasi"},
+  {"Are you sure you want to exit the game?","Yakin mau keluar dari game?"},
+  {"Yes","Ya"},
+  {"No","Tidak"},
+  {"Continue","Lanjut"},
+  {"Start a new profile?","Mulai profil baru?"},
+  {"Driving core is still under development.","Sistem menyetir masih dikembangkan."},
+  {"Close","Tutup"},
+  {"Apply","Terapkan"},
+  {"Defaults","Bawaan"},
+  {"Display","Tampilan"},
+  {"Gameplay","Permainan"},
+  {"Controller","Kontroler"},
+  {"Audio","Suara"},
+  {"Render scale","Skala render"},
+  {"Antialiasing mode","Mode antialiasing"},
+  {"Brightness","Kecerahan"},
+  {"Reflection detail","Detail pantulan"},
+  {"Texture quality","Kualitas tekstur"},
+  {"Anisotropic filtering","Filter anisotropik"},
+  {"Language","Bahasa"},
+  {"Transmission","Transmisi"},
+  {"Gauges","Indikator"},
+  {"Interior mirrors","Spion dalam"},
+  {"Fatigue simulation","Simulasi lelah"},
+  {"Tutorial","Tutorial"},
+  {"Automatic","Otomatis"},
+  {"Manual","Manual"},
+  {"Enable","Aktif"},
+  {"Disable","Nonaktif"},
+  {"Load","Muat"},
+  {"Delete","Hapus"},
+  {"No save games found","Belum ada save game"},
+  {"Master volume","Volume utama"},
+  {"Music volume","Volume musik"},
+  {"Effects volume","Volume efek"},
+  {"Music","Musik"},
+  {"Off","Mati"},
+  {"Low","Rendah"},
+  {"Medium","Sedang"},
+  {"High","Tinggi"}};
+  if(gp[0]!=1)return s;
+  const auto it=id.find(s); return it==id.end()?s:it->second;
+}
+void savePrefs(){
+  if(prefsPath.empty())return;
+  if(FILE* f=std::fopen(prefsPath.c_str(),"w")){for(int v:gp)std::fprintf(f,"%d ",v);std::fprintf(f,"%f",brightness);std::fclose(f);}
+}
+void loadUiPrefs(const std::string& path){
+  prefsPath=path;
+  if(FILE* f=std::fopen(path.c_str(),"r")){
+    int v[6]; float b;
+    if(std::fscanf(f,"%d %d %d %d %d %d %f",v,v+1,v+2,v+3,v+4,v+5,&b)==7){
+      for(int i=0;i<6;i++)gp[i]=v[i]==1?1:0;
+      brightness=std::max(0.f,std::min(1.f,b));
+    }
+    std::fclose(f);
+  }
+}
 void label(const char* s,float x,float y,float scale,float r=.96f,float g=.96f,float b=.96f){
+    s=tr(s);
     if(textRendererReady()){ drawText(s,x,y,scale*1.22f,r,g,b); return; }
     for(;*s;s++,x+=6*scale) glyph(*s,x,y,scale,r,g,b);
 }
 
 // teks rata tengah pada titik cx
 void labelC(const char* s,float cx,float y,float scale,float r=.96f,float g=.96f,float b=.96f){
+    s=tr(s);
     const float w=textRendererReady()?textWidth(s,scale*1.22f):6*scale*std::string(s).size();
     label(s,cx-w/2,y,scale,r,g,b);
 }
@@ -203,7 +275,8 @@ bool drawLogo(float cx,float top,float maxW,float maxH){
     glDisable(GL_BLEND); glBindTexture(GL_TEXTURE_2D,0);
     return true;
 }
-void drawFrame(const GraphicsSettings& s) {
+const char* const GP[6][2]={{"English","Bahasa Indonesia"},{"Manual","Automatic"},{"Analog","Digital"},{"Enable","Disable"},{"Enable","Disable"},{"Enable","Disable"}};
+void drawScene(const GraphicsSettings& s) {
     const auto frameNow = std::chrono::steady_clock::now();
     frameStats.frame(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(frameNow.time_since_epoch()).count()));
     const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - launchTime).count();
@@ -238,7 +311,7 @@ void drawFrame(const GraphicsSettings& s) {
         rect(409,353,12,2,1.f,.64f,0.f); rect(409,353,2,26,1.f,.64f,0.f); rect(409,377,12,2,1.f,.64f,0.f);
         rect(602,353,12,2,1.f,.64f,0.f); rect(612,353,2,26,1.f,.64f,0.f); rect(602,377,12,2,1.f,.64f,0.f);
         rect(425,353,173,2,.78f,.78f,.78f); rect(425,377,173,2,.78f,.78f,.78f);
-        const std::string loading = "Loading " + std::string(dots,'.');
+        const std::string loading = std::string(gp[0]==1?"Memuat ":"Loading ") + std::string(dots,'.');
         const float left = 512.f - (textRendererReady()?textWidth("Loading ...",1.8f*1.22f):120.f)/2;
         label(loading.c_str(),left,355,1.8f,.30f,.30f,.30f);
         rect(388,411,248,15,1.f,.86f,.62f);
@@ -295,27 +368,21 @@ void drawFrame(const GraphicsSettings& s) {
     }
     if (lobbyPage == 2) {
       drawLobby(1);
-      rect(285,105,454,385,.84f,.84f,.83f);
-      rect(295,115,434,365,.98f,.98f,.97f);
-      label("LOAD GAME",435,128,1.8f,.91f,.55f,.08f);
-      rect(315,165,394,250,.55f,.55f,.54f);
-      if (saveGameSlots.empty()) {
-        label("NO SAVE GAMES FOUND",385,255,1.5f,.35f,.35f,.35f);
-        label("PLACE YOUR ETS1 SAVE FILES IN DOCUMENTS/SAVE",330,292,0.9f,.45f,.45f,.45f);
-      } else {
-        const size_t visible = std::min<size_t>(saveGameSlots.size(), 7);
-        for (size_t i=0; i<visible; ++i) {
-          const float rowY=180.0f+static_cast<float>(i)*32.0f;
-          if (i==selectedSaveSlot) rect(330,rowY-5,360,27,.83f,.76f,.62f);
-          label(saveGameSlots[i].c_str(),345,rowY,1.05f,.22f,.22f,.22f);
-        }
-        label("SAVE FILES DETECTED - LOAD PARSER NOT CONNECTED",330,410,0.82f,.58f,.38f,.18f);
+      rect(291,82,442,387,.86f,.86f,.85f); rect(293,84,438,383,1.f,1.f,1.f);
+      labelC("Load Game",512,82,1.8f,.96f,.58f,.08f);
+      rect(312,103,400,345,.60f,.60f,.60f);
+      if (saveGameSlots.empty()) labelC("No save games found",512,260,1.6f);
+      for (size_t i=0; i<std::min<size_t>(saveGameSlots.size(),4); ++i) {
+        const float y=120+i*78.f; const bool on=i==selectedSaveSlot;
+        if(on){rect(312,y,400,75,.45f,.45f,.45f); rect(320,y+4,110,67,.96f,.70f,.35f);}
+        rect(322,y+6,106,63,.25f,.25f,.25f);
+        label(saveGameSlots[i].c_str(),448,y+26,1.4f);
       }
-      rect(315,430,105,32,.28f,.28f,.29f); label("LOAD",345,440,1.1f);
-      rect(435,430,105,32,.48f,.20f,.18f); label("DELETE",450,440,1.0f);
-      rect(555,430,105,32,.28f,.28f,.29f); label("CLOSE",575,440,1.0f);
-        drawPerformanceHud();
-        return;
+      label("Close",313,449,1.6f,.45f,.45f,.45f);
+      rect(447,450,130,16,.45f,.45f,.45f); labelC("Load",512,448,1.6f);
+      labelC("Delete",688,449,1.6f,.45f,.45f,.45f);
+      drawPerformanceHud();
+      return;
     }
     if (lobbyPage == 3) {
       drawLobby(3);
@@ -375,6 +442,10 @@ void drawFrame(const GraphicsSettings& s) {
       text("Sound effects",214,248); check(248,s.soundEffectsEnabled);
       text("Music",214,280); check(280,s.musicEnabled);
       text("Audio playback is not connected yet.",214,343);
+    } else if(selectedTab==4){
+      const char* names[]={"Language","Transmission","Gauges","Interior mirrors","Fatigue simulation","Tutorial"};
+      for(int i=0;i<6;i++){text(names[i],214,123+i*31.f); drop(443,123+i*31.f,190,GP[i][gp[i]]);}
+      rect(699,401,159,18,.50f,.50f,.50f); labelC("Defaults",778,400,1.6f);
     } else {
       text("Controls and gameplay settings",214,123);
       text("are not available yet.",214,155);
@@ -394,9 +465,20 @@ void drawFrame(const GraphicsSettings& s) {
       rect(px,top[dropdownRow],pw,count[dropdownRow]*24.f,.30f,.30f,.30f);
       for(int i=0;i<count[dropdownRow];i++) text(v[dropdownRow][i],px+9,top[dropdownRow]+i*24.f+12);
     }
+    if (dropdownOpen && selectedTab == 4 && dropdownRow >= 0) {
+      const float top=132+dropdownRow*31.f;
+      rect(443,top,190,48,.20f,.20f,.20f);
+      for(int i=0;i<2;i++) text(GP[dropdownRow][i],452,top+12+i*24);
+    }
     drawPerformanceHud();
 }
-void handleTouch(float x,float y,int action,GraphicsSettings& s){
+void drawFrame(const GraphicsSettings& s){
+    drawScene(s);
+    const float d=brightness-.72f;
+    if(d<-.01f)rect(0,0,1024,600,0,0,0,-d*.85f);
+    else if(d>.01f)rect(0,0,1024,600,1,1,1,d*.9f);
+}
+void touchImpl(float x,float y,int action,GraphicsSettings& s){
     if(action!=1||!startupFinished)return;
     const float ux=x/sx, uy=y/sy;
     if(lobbyPage==0){
@@ -437,15 +519,14 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(lobbyPage==2){
-      if(uy>=430&&uy<=470&&ux>=315&&ux<=420&&!saveGameSlots.empty()){loadSaveRequested=true;return;}
-      if(uy>=430&&uy<=470&&ux>=435&&ux<=540&&!saveGameSlots.empty()){lobbyPage=7;return;}
-      if(uy>=430&&uy<=470&&ux>=555&&ux<=660){lobbyPage=0;return;}
-      if(uy>=175&&uy<405&&!saveGameSlots.empty()){
-        const size_t row=static_cast<size_t>((uy-175)/32);
-        if(row<saveGameSlots.size()&&row<7)selectedSaveSlot=row;
-        return;
+      const bool bottom=uy>=444&&uy<=476;
+      if(bottom&&ux>=300&&ux<=390){lobbyPage=0;return;}
+      if(bottom&&ux>=447&&ux<=577&&!saveGameSlots.empty()){loadSaveRequested=true;return;}
+      if(bottom&&ux>=645&&ux<=730&&!saveGameSlots.empty()){lobbyPage=7;return;}
+      if(ux>=312&&ux<=712&&uy>=120&&uy<432){
+        const size_t row=static_cast<size_t>((uy-120)/78);
+        if(row<saveGameSlots.size())selectedSaveSlot=row;
       }
-      if(uy>420||uy<80)lobbyPage=0;
       return;
     }
     if(lobbyPage==3){if(uy>420||uy<80)lobbyPage=0;return;}
@@ -477,6 +558,17 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       }
       dropdownOpen=false; dropdownRow=-1; return;
     }
+    if(selectedTab==4){
+      if(dropdownOpen&&dropdownRow>=0){
+        const float top=132+dropdownRow*31.f;
+        if(ux>=443&&ux<=633&&uy>=top&&uy<top+48)gp[dropdownRow]=(int)((uy-top)/24);
+        dropdownOpen=false;dropdownRow=-1;return;
+      }
+      if(ux>=699&&ux<=858&&uy>=397&&uy<=424){const int d[6]={0,1,0,0,0,0};for(int i=1;i<6;i++)gp[i]=d[i];return;}
+      const int row=(int)((uy-108)/31);
+      if(ux>=443&&ux<=633&&uy>=108&&row<6){dropdownOpen=true;dropdownRow=row;}
+      return;
+    }
     const bool mid=ux>=443&&ux<=633;
     if(selectedTab==3){
       const int vol=std::max(0,std::min(100,(int)((ux-453)/341*100)));
@@ -499,6 +591,7 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
     else if(ux>=443&&ux<=804&&row(217)){brightness=std::max(0.f,std::min(1.f,(ux-453)/341.f));s.preset=Preset::Custom;}
     else if(ux>=699&&ux<=858&&uy>=397&&uy<=424){s=makePreset(Preset::Auto,detectDeviceCapabilities());}
 }
+void handleTouch(float x,float y,int action,GraphicsSettings& s){touchImpl(x, y, action, s);savePrefs();}
 std::string takeSelectedAssetPath() {
     std::string path = selectedAssetPath;
     selectedAssetPath.clear();

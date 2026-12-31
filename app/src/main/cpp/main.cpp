@@ -1,3 +1,5 @@
+#include <unistd.h>
+#include <jni.h>
 #include <atomic>
 #include <thread>
 #include <android_native_app_glue.h>
@@ -332,6 +334,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             LOGE("Could not save graphics settings to %s", graphicsConfigPath.c_str());
             ets1::appendGameLog(storagePaths, "ERROR: Could not save graphics config");
         }
+        ets1::loadUiPrefs(storagePaths.documents + "/ui.cfg");
         ets1::setLogoFile((storagePaths.metadata + "/logo.png").c_str());
         if (!loadStarted) {
             loadStarted = true;
@@ -359,7 +362,26 @@ static void handleCmd(android_app* app, int32_t cmd) {
     }
 }
 
+static bool quitting = false;
+static void (*previousFocus)(ANativeActivity*, int) = nullptr;
+
+// dipanggil di UI thread, jadi aman memanggil View lewat JNI
+static void onFocus(ANativeActivity* activity, int focused) {
+    if (focused) {
+        JNIEnv* env = activity->env;
+        jclass activityClass = env->GetObjectClass(activity->clazz);
+        jobject window = env->CallObjectMethod(activity->clazz, env->GetMethodID(activityClass, "getWindow", "()Landroid/view/Window;"));
+        jobject view = env->CallObjectMethod(window, env->GetMethodID(env->GetObjectClass(window), "getDecorView", "()Landroid/view/View;"));
+        // immersive sticky + fullscreen + sembunyikan tombol navigasi
+        env->CallVoidMethod(view, env->GetMethodID(env->GetObjectClass(view), "setSystemUiVisibility", "(I)V"), 0x1706);
+        env->DeleteLocalRef(view); env->DeleteLocalRef(window); env->DeleteLocalRef(activityClass);
+    }
+    if (previousFocus) previousFocus(activity, focused);
+}
+
 void android_main(android_app* app) {
+    previousFocus = app->activity->callbacks->onWindowFocusChanged;
+    app->activity->callbacks->onWindowFocusChanged = onFocus;
     app_dummy();
     app->onAppCmd = handleCmd;
     app->onInputEvent = handleInput;
@@ -378,6 +400,9 @@ void android_main(android_app* app) {
             if (loadThread.joinable()) loadThread.join();
             gameArchive.close();
             destroyEgl();
+            // matikan proses saat Exit supaya tidak ada state lama yang tersisa
+            if (quitting) _exit(0);
+            loadStarted = false; loadDone = false; uiApplied = false; hasTexture = false;
             return;
         }
         if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
@@ -394,7 +419,7 @@ void android_main(android_app* app) {
             ets1::drawFrame(graphicsSettings);
             if (ets1::consumeQuitRequest()) {
                 ANativeActivity_finish(app->activity);
-                app->destroyRequested = 1;
+                quitting = true;
             }
             if (eglSwapBuffers(display, surface) != EGL_TRUE) {
                 LOGE("eglSwapBuffers failed");

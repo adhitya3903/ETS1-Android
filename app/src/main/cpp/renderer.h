@@ -14,6 +14,7 @@ void setDiagnosticTexture(unsigned int texture);
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog);
 void setSaveGameSlots(const std::vector<std::string>& slots);
 void setLogoFile(const char* path);
+void loadUiPrefs(const std::string& path);
 void setStartupProgress(float progress, bool finished);
 bool consumeDeleteSaveRequest();
 bool consumeLoadSaveRequest();
