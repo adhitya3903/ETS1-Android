@@ -75,7 +75,6 @@ static int32_t handleInput(android_app*, AInputEvent* event) {
             } else LOGE("Could not delete save entry: %s", current[index].c_str());
         }
         refreshSaveSlots();
-        ets1::setStartupProgress(0.22f, false);
     }
     if (ets1::consumeLoadSaveRequest()) {
         LOGI("Load requested, but ETS1 save parser/game-state restore is not implemented yet");
@@ -175,6 +174,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             ets1::appendGameLog(storagePaths, "User folders: Documents, Metadata, Others");
         }
         refreshSaveSlots();
+        ets1::setStartupProgress(0.22f, false);
         graphicsConfigPath = storagePaths.config.empty()
             ? std::string(app->activity->internalDataPath) + "/graphics.cfg"
             : storagePaths.config;
