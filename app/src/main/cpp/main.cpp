@@ -284,14 +284,39 @@ static void loadGameData(std::string filesPath) {
                     name.find("vehicle\\\\truck") != std::string::npos)
                     truckModels.push_back(entry.name);
             }
-            std::sort(truckModels.begin(), truckModels.end(), [](const std::string& a, const std::string& b) {
-                const auto score=[](const std::string& s) {
-                    std::string lower=s;
-                    std::transform(lower.begin(),lower.end(),lower.begin(),
+            // Prefer a PMG that has a real same-stem PMD and nearby material
+            // companions. A decodable but unrelated wheel/interior mesh must not
+            // win merely because its filename sorts first.
+            std::sort(truckModels.begin(), truckModels.end(), [&](const std::string& a, const std::string& b) {
+                const auto score=[&](const std::string& path) {
+                    std::string lowerPath=path;
+                    std::transform(lowerPath.begin(),lowerPath.end(),lowerPath.begin(),
                         [](unsigned char c){return static_cast<char>(std::tolower(c));});
-                    int value=lower.find("model.pmg")!=std::string::npos?100:0;
-                    if(lower.find("interior")!=std::string::npos)value-=30;
-                    if(lower.find("wheel")!=std::string::npos)value-=20;
+                    const size_t slash=lowerPath.find_last_of('/');
+                    const std::string dir=slash==std::string::npos?std::string():lowerPath.substr(0,slash+1);
+                    const size_t dot=lowerPath.find_last_of('.');
+                    const std::string stem=dot==std::string::npos?lowerPath:lowerPath.substr(0,dot);
+                    int value=lowerPath.find("model.pmg")!=std::string::npos?100:0;
+                    int pmd=0,mat=0,tobj=0,dds=0;
+                    for(const auto& companion:gameArchive.entries()) {
+                        std::string candidate=companion.name;
+                        std::transform(candidate.begin(),candidate.end(),candidate.begin(),
+                            [](unsigned char c){return static_cast<char>(std::tolower(c));});
+                        if(candidate.size()<=dir.size()||candidate.compare(0,dir.size(),dir)!=0) continue;
+                        const size_t extPos=candidate.find_last_of('.');
+                        if(extPos==std::string::npos) continue;
+                        const std::string ext=candidate.substr(extPos);
+                        if(ext==".pmd") {
+                            ++pmd;
+                            if(candidate.substr(0,extPos)==stem) value+=1000;
+                        } else if(ext==".mat") ++mat;
+                        else if(ext==".tobj") ++tobj;
+                        else if(ext==".dds") ++dds;
+                    }
+                    value+=std::min(pmd,8)*40+std::min(mat,16)*8+
+                           std::min(tobj,16)*4+std::min(dds,32);
+                    if(lowerPath.find("interior")!=std::string::npos)value-=300;
+                    if(lowerPath.find("wheel")!=std::string::npos)value-=200;
                     return value;
                 };
                 const int sa=score(a),sb=score(b);
