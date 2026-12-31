@@ -114,7 +114,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             LOGE("EGL initialization failed");
             return;
         }
-        ets1::initRenderer();
+        ets1::initRenderer(app->activity->assetManager);
         ets1::resizeRenderer(ANativeWindow_getWidth(app->window),
                              ANativeWindow_getHeight(app->window));
         const ets1::DeviceCapabilities device = ets1::detectDeviceCapabilities();
