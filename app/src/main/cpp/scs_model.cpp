@@ -167,7 +167,11 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
                 static_cast<size_t>(triangleOffset),static_cast<size_t>(triangleSize),mesh,error,static_cast<uint32_t>(i))) return false;
         }
     } else {
-        fail(error,"Unsupported PMG version (expected 0x13 or 0x14)");
+        char message[112];
+        std::snprintf(message, sizeof(message),
+                      "Unsupported PMG version 0x%08X (expected 0x506D6713 or 0x506D6714)",
+                      static_cast<unsigned int>(version));
+        fail(error, message);
         return false;
     }
     if(mesh.positions.empty()||mesh.indices.empty()) {
