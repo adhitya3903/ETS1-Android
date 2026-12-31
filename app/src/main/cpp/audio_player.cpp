@@ -83,21 +83,15 @@ void applySettings(JNIEnv* env) {
 }
 } // namespace
 
-bool startMusicFromArchive(JavaVM* vm, ScsArchive& archive,
-                           const std::string& entryPath,
-                           const std::string& cacheFile,
-                           bool enabled, int volumePercent,
-                           std::string* error) {
+bool startMusicFromBytes(JavaVM* vm, const std::vector<uint8_t>& bytes,
+                         const std::string& extension, const std::string& cacheFile,
+                         bool enabled, int volumePercent, std::string* error) {
     if (!vm) { setError(error, "Java VM is unavailable"); return false; }
-    std::vector<uint8_t> bytes;
-    if (!archive.readFile(entryPath, bytes, error)) return false;
     if (bytes.empty()) { setError(error, "Music archive entry is empty"); return false; }
-
-    const size_t dot = entryPath.find_last_of('.');
-    std::string extension = dot == std::string::npos ? "" : entryPath.substr(dot);
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (extension != ".ogg" && extension != ".mp3" && extension != ".wav") {
+    std::string ext=extension;
+    std::transform(ext.begin(),ext.end(),ext.begin(),
+                   [](unsigned char c){return static_cast<char>(std::tolower(c));});
+    if (ext != ".ogg" && ext != ".mp3" && ext != ".wav") {
         setError(error, "Unsupported music extension (expected OGG, MP3 or WAV)");
         return false;
     }
@@ -109,19 +103,22 @@ bool startMusicFromArchive(JavaVM* vm, ScsArchive& archive,
             return false;
         }
     }
-
     EnvScope scope(vm);
     JNIEnv* env = scope.get();
     if (!env) { setError(error, "Unable to attach native thread to Java VM"); return false; }
     releasePlayer(env);
-
     jclass cls = env->FindClass("android/media/MediaPlayer");
-    if (!cls || clearException(env, error, "Android MediaPlayer class is unavailable")) return false;
+    if (!cls) {
+        clearException(env,error,"Android MediaPlayer class is unavailable");
+        setError(error,"Android MediaPlayer class is unavailable");
+        return false;
+    }
     jmethodID ctor = env->GetMethodID(cls, "<init>", "()V");
     jmethodID setDataSource = env->GetMethodID(cls, "setDataSource", "(Ljava/lang/String;)V");
     jmethodID prepare = env->GetMethodID(cls, "prepare", "()V");
     jmethodID setLooping = env->GetMethodID(cls, "setLooping", "(Z)V");
-    if (!ctor || !setDataSource || !prepare || !setLooping) {
+    if (!ctor || !setDataSource || !prepare || !setLooping ||
+        clearException(env,error,"Android MediaPlayer methods are unavailable")) {
         env->DeleteLocalRef(cls);
         setError(error, "Android MediaPlayer methods are unavailable");
         return false;
@@ -155,6 +152,18 @@ bool startMusicFromArchive(JavaVM* vm, ScsArchive& archive,
     if (gPrepared) applySettings(env);
     if (!gPrepared) setError(error, "Could not retain Android MediaPlayer instance");
     return gPrepared;
+}
+
+bool startMusicFromArchive(JavaVM* vm, ScsArchive& archive,
+                           const std::string& entryPath,
+                           const std::string& cacheFile,
+                           bool enabled, int volumePercent,
+                           std::string* error) {
+    std::vector<uint8_t> bytes;
+    if (!archive.readFile(entryPath, bytes, error)) return false;
+    const size_t dot=entryPath.find_last_of('.');
+    const std::string extension=dot==std::string::npos?"":entryPath.substr(dot);
+    return startMusicFromBytes(vm,bytes,extension,cacheFile,enabled,volumePercent,error);
 }
 
 void syncMusicSettings(bool enabled, int volumePercent) {
