@@ -199,6 +199,9 @@ static bool loadStarted = false, uiApplied = false, hasTexture = false, musicSta
 static std::vector<std::string> pendingEntries;
 static ets1::DecodedTexture pendingTexture;
 static ets1::StaticMesh pendingLobbyMesh;
+static std::vector<uint8_t> pendingMusicData;
+static std::string pendingMusicExtension;
+static std::atomic<bool> musicDataReady{false};
 static bool hasLobbyMesh = false;
 
 // berjalan di thread terpisah: tidak boleh memanggil OpenGL di sini
@@ -209,6 +212,29 @@ static void loadGameData(std::string filesPath) {
         loadProgress = 0.4f;
         std::string archiveError;
         if (gameArchive.open(archivePath, &archiveError)) {
+            // Prefetch the lobby track immediately after mounting the archive so it can
+            // start while the loading screen is still visible.
+            pendingMusicData.clear();
+            pendingMusicExtension.clear();
+            const char* musicPaths[]={"sound/music/main.ogg","sound/music/main.mp3","sound/music/main.wav"};
+            for(const char* wanted:musicPaths) {
+                for(const auto& entry:gameArchive.entries()) {
+                    std::string lower=entry.name;
+                    std::transform(lower.begin(),lower.end(),lower.begin(),
+                        [](unsigned char c){return static_cast<char>(std::tolower(c));});
+                    if(lower==wanted) {
+                        std::string musicError;
+                        if(gameArchive.readFile(entry.name,pendingMusicData,&musicError)) {
+                            const size_t dot=entry.name.find_last_of('.');
+                            pendingMusicExtension=dot==std::string::npos?"":entry.name.substr(dot);
+                            LOGI("Prefetched lobby music %s (%zu bytes)",entry.name.c_str(),pendingMusicData.size());
+                        } else LOGE("Could not read lobby music %s: %s",entry.name.c_str(),musicError.c_str());
+                        break;
+                    }
+                }
+                if(!pendingMusicData.empty()) break;
+            }
+            musicDataReady.store(true,std::memory_order_release);
             loadProgress = 0.6f;
             assetCatalog = ets1::buildAssetCatalog(gameArchive);
             std::vector<std::string> browserEntries;
@@ -332,40 +358,31 @@ static void loadGameData(std::string filesPath) {
 // dipanggil di thread utama setiap frame
 static void pollLoading() {
     if (uiApplied) return;
-    if (!loadDone) { ets1::setStartupProgress(loadProgress, false); return; }
-    if (loadThread.joinable()) loadThread.join();
-    ets1::setAssetBrowserData(pendingEntries, assetCatalog);
-    if (hasLobbyMesh) ets1::setLobbyModel(pendingLobbyMesh);
-    if (!musicAttempted && gameArchive.isOpen()) {
+    if (!musicAttempted && musicDataReady.load(std::memory_order_acquire)) {
         musicAttempted = true;
-        std::string musicEntry;
-        for (const auto& entry : gameArchive.entries()) {
-            std::string name = entry.name;
-            std::transform(name.begin(), name.end(), name.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (name == "sound/music/main.ogg" || name == "sound/music/main.mp3" ||
-                name == "sound/music/main.wav") { musicEntry = entry.name; break; }
-        }
-        if (!musicEntry.empty()) {
+        if (!pendingMusicData.empty()) {
             const std::string cacheDir = storagePaths.root + "/cache";
             mkdir(cacheDir.c_str(), 0700);
             std::string audioError;
-            const size_t dot = musicEntry.find_last_of('.');
-            const std::string ext = dot == std::string::npos ? ".ogg" : musicEntry.substr(dot);
-            if (ets1::startMusicFromArchive(javaVm, gameArchive, musicEntry,
-                    cacheDir + "/ets1_lobby_music" + ext,
+            if (ets1::startMusicFromBytes(javaVm,pendingMusicData,pendingMusicExtension,
+                    cacheDir + "/ets1_lobby_music" + pendingMusicExtension,
                     graphicsSettings.musicEnabled,
                     graphicsSettings.musicVolume * graphicsSettings.masterVolume / 100,
                     &audioError)) {
                 musicStarted = true;
-                LOGI("Lobby music started from base.scs: %s", musicEntry.c_str());
-                ets1::appendGameLog(storagePaths, "Lobby music started: " + musicEntry);
+                LOGI("Lobby music started during loading: %s",pendingMusicExtension.c_str());
+                ets1::appendGameLog(storagePaths,"Lobby music started during loading screen");
             } else {
-                LOGE("Lobby music unavailable (%s): %s", musicEntry.c_str(), audioError.c_str());
-                ets1::appendGameLog(storagePaths, "WARNING: lobby music failed: " + audioError);
+                LOGE("Lobby music decode/playback failed: %s",audioError.c_str());
+                ets1::appendGameLog(storagePaths,"WARNING: lobby music failed: "+audioError);
             }
-        } else LOGI("No supported main music entry found in base.scs");
+            pendingMusicData.clear();
+        } else LOGI("No sound/music/main.ogg, main.mp3 or main.wav found in base.scs");
     }
+    if (!loadDone) { ets1::setStartupProgress(loadProgress, false); return; }
+    if (loadThread.joinable()) loadThread.join();
+    ets1::setAssetBrowserData(pendingEntries, assetCatalog);
+    if (hasLobbyMesh) ets1::setLobbyModel(pendingLobbyMesh);
     if (hasTexture) {
         std::string error;
         diagnosticTexture = ets1::uploadDdsTexture(pendingTexture, &error);
@@ -414,6 +431,8 @@ static void handleCmd(android_app* app, int32_t cmd) {
         ets1::loadUiPrefs(storagePaths.documents + "/ui.cfg");
         ets1::setLogoFile((storagePaths.metadata + "/logo.png").c_str());
         if (!loadStarted) {
+            musicDataReady.store(false,std::memory_order_release);
+            musicAttempted = false;
             loadStarted = true;
             loadThread = std::thread(loadGameData, std::string(appFilesPath));
         }
@@ -478,6 +497,9 @@ void android_main(android_app* app) {
             ets1::stopMusic();
             musicStarted = false;
             musicAttempted = false;
+            musicDataReady.store(false,std::memory_order_release);
+            pendingMusicData.clear();
+            pendingMusicExtension.clear();
             gameArchive.close();
             destroyEgl();
             // matikan proses saat Exit supaya tidak ada state lama yang tersisa
