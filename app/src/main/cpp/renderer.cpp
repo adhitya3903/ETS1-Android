@@ -100,16 +100,14 @@ void initLobbyModelProgram(){
 }
 void drawLobbyModel(){
     if(!lobbyModelReady||!lobbyModelProgram||!lobbyVertexBuffer||!lobbyIndexBuffer||lobbyIndexCount<=0)return;
-    float t[16],r[16],s[16],tr[16],model[16],view[16],proj[16],pv[16],mvp[16];
+    float t[16],r[16],s[16],tr[16],model[16],view[16],viewTilt[16],proj[16],modelView[16],mvp[16];
     translate4(tr,-lobbyCenter[0],-lobbyCenter[1],-lobbyCenter[2]);
     scale4(s,lobbyModelScale);multiply4(t,s,tr);
     rotateY4(r,0.20f);multiply4(model,r,t);
-    translate4(view,0.f,-0.20f,-6.8f);
-    float tilt[16];rotateX4(tilt,-0.10f);multiply4(t,view,model);multiply4(model,tilt,t);
+    float camera[16];translate4(camera,0.f,-0.20f,-6.8f);
+    rotateX4(viewTilt,-0.10f);multiply4(view,camera,viewTilt);
     perspective4(proj,static_cast<float>(screenW)/static_cast<float>(std::max(1,screenH)));
-    multiply4(pv,proj,view);multiply4(mvp,proj,model);
-    // View translation is combined after the model transform.
-    multiply4(t,view,model);multiply4(mvp,proj,t);
+    multiply4(modelView,view,model);multiply4(mvp,proj,modelView);
     glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glClear(GL_DEPTH_BUFFER_BIT);
     glUseProgram(lobbyModelProgram);glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
     glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,model);
@@ -318,10 +316,9 @@ void setLobbyModel(const StaticMesh& mesh){
     float minV[3]={std::numeric_limits<float>::max(),std::numeric_limits<float>::max(),std::numeric_limits<float>::max()};
     float maxV[3]={-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max()};
     for(size_t i=0;i<count;i++)for(size_t k=0;k<3;k++){
-        const float v=mesh.positions[i*3+k];interleaved.push_back(v);
+        const float v=mesh.positions[i*3+k];
         minV[k]=std::min(minV[k],v);maxV[k]=std::max(maxV[k],v);
     }
-    interleaved.clear();
     for(size_t i=0;i<count;i++){
         for(size_t k=0;k<3;k++)interleaved.push_back(mesh.positions[i*3+k]);
         for(size_t k=0;k<3;k++)interleaved.push_back(i*3+k<mesh.normals.size()?mesh.normals[i*3+k]:0.f);
