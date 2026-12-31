@@ -38,9 +38,15 @@ bool loadFont(std::vector<unsigned char>& bytes){
  return false;
 }
 }
-bool initTextRenderer(){
+bool initTextRenderer(AAssetManager* assets){
  std::vector<unsigned char> bytes;
- if(!loadFont(bytes))return false;
+ if(assets){
+  AAsset* a=AAssetManager_open(assets,"fonts/Poppins-Regular.ttf",AASSET_MODE_BUFFER);
+  if(a){bytes.resize((size_t)AAsset_getLength(a));
+   if(AAsset_read(a,bytes.data(),bytes.size())!=(int)bytes.size())bytes.clear();
+   AAsset_close(a);}
+ }
+ if(bytes.empty()&&!loadFont(bytes))return false;
  std::vector<unsigned char> bitmap((size_t)kAtlasW*kAtlasH);
  stbtt_pack_context pack{};
  if(!stbtt_PackBegin(&pack,bitmap.data(),kAtlasW,kAtlasH,0,1,nullptr))return false;
@@ -96,6 +102,15 @@ void drawText(const char* text,float x,float y,float scale,float r,float g,float
  }
  glDisableVertexAttribArray((GLuint)posLoc);glDisableVertexAttribArray((GLuint)uvLoc);
  glDisable(GL_BLEND);glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
+}
+float textWidth(const char* text,float scale){
+ if(!ready||!text)return 0.0f;
+ float w=0.0f;
+ for(const unsigned char* p=(const unsigned char*)text;*p;++p){
+  int c=*p; if(c<kFirst||c>=kFirst+kCount)c='?';
+  w+=chars[c-kFirst].xadvance;
+ }
+ return w*(7.0f*scale)/(float)kFontPx;
 }
 void shutdownTextRenderer(){
  if(atlas){glDeleteTextures(1,&atlas);atlas=0;}

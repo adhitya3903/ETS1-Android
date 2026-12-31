@@ -78,6 +78,34 @@ void label(const char* s,float x,float y,float scale,float r=.96f,float g=.96f,f
     for(;*s;s++,x+=6*scale) glyph(*s,x,y,scale,r,g,b);
 }
 
+// teks rata tengah pada titik cx
+void labelC(const char* s,float cx,float y,float scale,float r=.96f,float g=.96f,float b=.96f){
+    const float w=textRendererReady()?textWidth(s,scale*1.22f):6*scale*std::string(s).size();
+    label(s,cx-w/2,y,scale,r,g,b);
+}
+// latar lobby + menu bawah; active = indeks menu terpilih (-1 = tidak ada)
+void drawLobby(int active){
+    for(int i=0;i<24;i++){const float c=.99f-.0035f*i; rect(0,i*19.8f,1024,20,c,c,c);}
+    for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
+    rect(0,540,1024,60,.91f,.91f,.91f);
+    labelC("EURO TRUCK",512,42,2.8f,1.f,.60f,0.f);
+    rect(440,88,144,28,.72f,.08f,.10f);
+    labelC("SIMULATOR",512,95,1.4f);
+    const char* menu[]={"New Game","Load Game","Options","Credits","Quit Game"};
+    const float cx[]={117,307,510,717,922};
+    for(int i=0;i<5;i++){
+        const bool on=i==active;
+        labelC(menu[i],cx[i],on?491.f:494.f,on?2.1f:1.65f,on?.24f:.97f,on?.24f:.58f,on?.24f:.05f);
+    }
+}
+void drawDialog(const char* title){
+    rect(251,105,522,259,.86f,.86f,.85f);
+    rect(253,107,518,255,1.f,1.f,1.f);
+    labelC(title,512,105,1.8f,.96f,.58f,.08f);
+    rect(272,126,481,218,.36f,.36f,.36f);
+    rect(272,126,481,16,.62f,.62f,.62f);
+    rect(272,328,481,16,.62f,.62f,.62f);
+}
 void drawPerformanceHud() {
     const std::string value = frameStats.ready()
         ? "FPS " + std::to_string(frameStats.fps()) + "  " +
@@ -116,7 +144,7 @@ bool initRenderer(AAssetManager* assetManager){
  glDeleteShader(v); glDeleteShader(f);
  if(previewProgram){previewPosition=glGetAttribLocation(previewProgram,"aPos");previewUv=glGetAttribLocation(previewProgram,"aUv");previewSampler=glGetUniformLocation(previewProgram,"uTex");}
  launchTime = std::chrono::steady_clock::now();
- glClearColor(.12f,.15f,.17f,1); initTextRenderer();
+ glClearColor(.12f,.15f,.17f,1); initTextRenderer(assetManager);
  hachirokuSplashTexture=loadImageAssetTexture(assetManager,"hachiroku_splash.png.b64");
  if(!hachirokuSplashTexture) __android_log_print(ANDROID_LOG_ERROR,"ETS1Splash","Hachiroku splash texture unavailable; using fallback");
  return glGetError()==GL_NO_ERROR;
@@ -176,40 +204,10 @@ void drawFrame(const GraphicsSettings& s) {
         return;
     }
     glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
-    // ETS1 PC-inspired main lobby. The original 3D truck stage will be connected
-    // after the legacy PMG/PMD model and material pipeline is implemented.
     if (lobbyPage == 0) {
-      // Soft floor band and subtle stage grid.
-      rect(0,475,1024,125,.93f,.93f,.92f);
-      for(int gx=330;gx<700;gx+=28) rect((float)gx,180,1,300,.91f,.91f,.90f);
-      for(int gy=180;gy<480;gy+=28) rect(300,(float)gy,420,1,.92f,.92f,.91f);
-      label("EURO TRUCK",410,54,2.6f,1.0f,.61f,.02f);
-      label("SIMULATOR",442,92,1.8f,.72f,.08f,.10f);
-      // Temporary stage marker: no fake 3D truck is drawn while the real game model
-      // loader is still being built.
-      // The showroom workbench displays a real decoded DDS when available.
-      // A PMG/PMD decoder is still required before drawing the actual truck mesh.
-      rect(350,155,324,245,.90f,.90f,.89f);
-      rect(360,165,304,225,.98f,.98f,.97f);
-      label("TRUCK SHOWROOM",405,175,1.5f,.42f,.42f,.40f);
-      if (previewTexture) {
-        rect(385,210,250,145,.12f,.13f,.15f);
-        drawTexturePreviewAt(390,215,240,135);
-      } else {
-        label("WAITING FOR GAME TEXTURE",390,255,1.1f,.55f,.55f,.53f);
-      }
-      label("MODEL MESH DECODER IN PROGRESS",365,370,1.0f,.72f,.55f,.30f);
-      rect(805,28,180,34,.25f,.30f,.35f);
-      label("ASSET BROWSER",820,39,1.1f,.98f,.82f,.52f);
-      const char* menu[]={"NEW GAME","LOAD GAME","OPTIONS","CREDITS","QUIT GAME"};
-      const float mx[]={45,225,445,655,850};
-      const float mw[]={145,165,130,125,145};
-      for(int i=0;i<5;i++){
-        label(menu[i],mx[i],493,1.55f,.95f,.57f,.08f);
-        rect(mx[i],518,mw[i],2,.94f,.78f,.45f);
-      }
-      label("SCS SOFTWARE",445,555,1.0f,.45f,.45f,.44f);
-      label("1.3",950,566,1.0f,.95f,.62f,.12f);
+        drawLobby(-1);
+        rect(805,28,180,34,.86f,.86f,.86f);
+        labelC("Asset Browser",895,39,1.1f,.35f,.35f,.35f);
         drawPerformanceHud();
         return;
     }
@@ -254,8 +252,7 @@ void drawFrame(const GraphicsSettings& s) {
         return;
     }
     if (lobbyPage == 2) {
-      rect(0,0,1024,600,1.f,1.f,1.f);
-      label("EURO TRUCK",410,54,2.6f,1.0f,.61f,.02f);
+      drawLobby(1);
       rect(285,105,454,385,.84f,.84f,.83f);
       rect(295,115,434,365,.98f,.98f,.97f);
       label("LOAD GAME",435,128,1.8f,.91f,.55f,.08f);
@@ -279,6 +276,7 @@ void drawFrame(const GraphicsSettings& s) {
         return;
     }
     if (lobbyPage == 3) {
+      drawLobby(3);
       label("CREDITS",450,130,2.0f,.95f,.60f,.08f);
       label("HACHIROKU OFFICIAL",380,220,1.8f,.25f,.35f,.48f);
       label("UNOFFICIAL ANDROID PORT PROJECT",340,265,1.1f,.4f,.4f,.4f);
@@ -296,91 +294,64 @@ void drawFrame(const GraphicsSettings& s) {
       drawPerformanceHud(); return;
     }
     if (lobbyPage == 4 || lobbyPage == 5) {
-      // ETS1-style modal confirmation over the showroom lobby.
-      rect(0,0,1024,600,.10f,.12f,.14f,.36f);
-      rect(245,125,534,350,.82f,.82f,.81f);
-      rect(255,135,514,330,.98f,.98f,.97f);
-      rect(255,135,514,34,.68f,.68f,.67f);
-      label(lobbyPage==4?"CONFIRMATION":"NEW GAME",440,146,1.55f,.92f,.57f,.12f);
-      label("EURO TRUCK",405,205,2.0f,1.0f,.61f,.02f);
-      label("SIMULATOR",430,240,1.45f,.72f,.08f,.10f);
-      label(lobbyPage==4?"Are you sure you want to exit the game?":"Start a new ETS1 profile?",330,300,1.15f,.22f,.22f,.22f);
-      rect(290,390,170,38,.28f,.28f,.29f);
-      rect(565,390,170,38,.28f,.28f,.29f);
-      label(lobbyPage==4?"YES":"CONTINUE",345,403,1.25f,.96f,.96f,.96f);
-      label("NO",640,403,1.25f,.96f,.96f,.96f);
-      if(lobbyPage==5) label("Driving core is still under development.",330,345,1.0f,.58f,.40f,.20f);
+      const bool quit=lobbyPage==4;
+      drawLobby(quit?4:0);
+      drawDialog(quit?"Confirmation":"New Game");
+      labelC(quit?"Are you sure you want to exit the game?":"Start a new profile?",512,224,1.6f);
+      if(!quit) labelC("Driving core is still under development.",512,260,1.2f,.98f,.80f,.45f);
+      label(quit?"Yes":"Continue",272,346,1.6f,.45f,.45f,.45f);
+      labelC("No",738,346,1.6f,.45f,.45f,.45f);
       drawPerformanceHud();
       return;
     }
-    glClearColor(.84f,.84f,.82f,1); glClear(GL_COLOR_BUFFER_BIT);
-    // PC-inspired translucent options window, with safe margins for portrait and landscape.
-    rect(26,24,972,552,.98f,.98f,.97f);
-    rect(38,38,948,524,.72f,.72f,.71f);
-    rect(38,38,948,40,.88f,.88f,.86f);
-    label("OPTIONS",460,51,1.8f,.78f,.57f,.24f);
-    const char* tabs[]={"DISPLAY","KEYBOARD","CONTROLLER","AUDIO","GAMEPLAY"};
-    const float tabX[]={105,255,405,595,735};
-    for(int i=0;i<5;i++){rect(tabX[i],480, i==2?145: i==4?155:135,34,selectedTab==i?.27f:.34f,selectedTab==i?.27f:.34f,selectedTab==i?.28f:.35f);label(tabs[i],tabX[i]+10,492,1.15f);}
+    drawLobby(2);
+    rect(147,55,733,365,.86f,.86f,.85f);
+    rect(149,57,729,361,1.f,1.f,1.f);
+    labelC("Options",512,54.f+8,1.8f,.96f,.58f,.08f);
+    rect(168,82,691,314,.52f,.52f,.52f);
+    auto text=[](const char* v,float x,float cy){label(v,x,cy-10.f,1.6f);};
+    auto drop=[&](float x,float cy,float w,const char* v){
+      rect(x,cy-9,w,18,.30f,.30f,.30f); text(v,x+9,cy);
+      rect(x+w-18,cy-7,14,14,.62f,.62f,.62f); rect(x+w-15,cy-2,8,2,.15f,.15f,.15f); rect(x+w-13,cy+2,4,2,.15f,.15f,.15f);
+    };
+    auto slide=[](float cy,float v){rect(443,cy-9,361,18,.30f,.30f,.30f); rect(453,cy-1,341,3,.90f,.90f,.90f); rect(449+v*341,cy-4,9,9,.72f,.72f,.72f);};
+    auto check=[](float cy,bool on){rect(443,cy-9,22,18,.30f,.30f,.30f); if(on)rect(450,cy-4,8,8,1.f,1.f,1.f);};
     if(selectedTab==0){
-      label("RENDER SCALE",85,110,1.45f);
-      const std::string scaleLabel = std::to_string(s.renderScalePercent) + "%";
-      dropdown(315,102,190,scaleLabel.c_str());
-      label("VSYNC",85,150,1.45f); rect(315,145,20,20,.18f,.18f,.18f); if(s.vsync)rect(319,149,12,12,.82f,.82f,.82f);
-      label("ANTIALIASING MODE",85,190,1.35f); dropdown(315,182,190,s.antiAliasing?"2X":"OFF");
-      label("BRIGHTNESS",85,230,1.45f); slider(315,240,360,brightness);
-      label("REFLECTION DETAIL",85,270,1.35f); dropdown(315,262,190,s.shadowQuality>=2?"HIGH":s.shadowQuality?"MEDIUM":"LOW");
-      label("TEXTURE QUALITY",85,310,1.45f); dropdown(315,302,190,s.textureQuality>=2?"HIGH":s.textureQuality?"NORMAL":"LOW");
-      label("ANISOTROPIC FILTERING",85,350,1.25f); slider(315,360,360,.5f);
-      label("GRAPHICS PRESET",85,400,1.35f);
-      dropdown(315,392,190,presetName(s.preset));
-      rect(315,430,120,25,.28f,.28f,.29f); label("APPLY",345,438,1.2f);
-      rect(450,430,120,25,.28f,.28f,.29f); label("DEFAULTS",463,438,1.0f);
-    } else if (selectedTab == 3) {
-      label("AUDIO SETTINGS",85,105,1.65f,.25f,.25f,.25f);
-      label("MASTER VOLUME",85,120,1.25f,.22f,.22f,.22f);
-      slider(350,130,390,s.masterVolume/100.0f);
-      label((std::to_string(s.masterVolume)+"%").c_str(),770,120,1.1f,.28f,.28f,.28f);
-      label("MUSIC VOLUME",85,175,1.25f,.22f,.22f,.22f);
-      slider(350,185,390,s.musicVolume/100.0f);
-      label((std::to_string(s.musicVolume)+"%").c_str(),770,175,1.1f,.28f,.28f,.28f);
-      label("SOUND EFFECTS VOLUME",85,230,1.15f,.22f,.22f,.22f);
-      slider(350,240,390,s.effectsVolume/100.0f);
-      label((std::to_string(s.effectsVolume)+"%").c_str(),770,230,1.1f,.28f,.28f,.28f);
-      label("REVERSE STEREO",85,305,1.2f,.22f,.22f,.22f);
-      rect(350,297,24,24,.18f,.18f,.18f); if(s.reverseStereo)rect(355,302,14,14,.92f,.92f,.92f);
-      label(s.reverseStereo?"ON":"OFF",395,305,1.05f,.25f,.25f,.25f);
-      label("SOUND EFFECTS",85,350,1.2f,.22f,.22f,.22f);
-      rect(350,342,24,24,.18f,.18f,.18f); if(s.soundEffectsEnabled)rect(355,347,14,14,.92f,.92f,.92f);
-      label(s.soundEffectsEnabled?"ON":"OFF",395,350,1.05f,.25f,.25f,.25f);
-      label("MUSIC",85,395,1.2f,.22f,.22f,.22f);
-      rect(350,387,24,24,.18f,.18f,.18f); if(s.musicEnabled)rect(355,392,14,14,.92f,.92f,.92f);
-      label(s.musicEnabled?"ON":"OFF",395,395,1.05f,.25f,.25f,.25f);
-      label("Preferences are saved on this device.",85,430,1.0f,.42f,.42f,.42f);
-      label("Audio playback engine is not connected yet.",85,455,1.0f,.62f,.42f,.22f);
+      text("Render scale",214,123); drop(443,123,190,(std::to_string(s.renderScalePercent)+"%").c_str());
+      drop(655,123,149,presetName(s.preset));
+      text("VSync",214,155); check(155,s.vsync);
+      text("Antialiasing mode",214,186); drop(443,186,190,s.antiAliasing?(s.antiAliasing>1?"4X":"2X"):"Off");
+      text("Brightness",214,217); slide(217,brightness);
+      text("Reflection detail",214,248); drop(443,248,190,s.shadowQuality>=2?"High":s.shadowQuality?"Medium":"Low");
+      text("Texture quality",214,280); drop(443,280,190,s.textureQuality>=2?"High":s.textureQuality?"Normal":"Low");
+      text("Anisotropic filtering",214,311); slide(311,.5f);
+    } else if(selectedTab==3){
+      text("Master volume",214,123); slide(123,s.masterVolume/100.f);
+      text("Music volume",214,155); slide(155,s.musicVolume/100.f);
+      text("Effects volume",214,186); slide(186,s.effectsVolume/100.f);
+      text("Reverse stereo",214,217); check(217,s.reverseStereo);
+      text("Sound effects",214,248); check(248,s.soundEffectsEnabled);
+      text("Music",214,280); check(280,s.musicEnabled);
+      text("Audio playback is not connected yet.",214,343);
     } else {
-      label("CONTROLS AND GAMEPLAY CONFIGURATION",85,150,1.45f,.25f,.25f,.25f);
-      label("This section is reserved for the complete ETS1",85,205,1.1f,.42f,.42f,.42f);
-      label("keyboard, controller and gameplay settings.",85,232,1.1f,.42f,.42f,.42f);
+      text("Controls and gameplay settings",214,123);
+      text("are not available yet.",214,155);
     }
+    label("Close",169,401,1.6f,.45f,.45f,.45f);
+    if(selectedTab==0){
+      rect(530,401,158,18,.50f,.50f,.50f); labelC("Apply",609,400,1.6f);
+      rect(699,401,159,18,.50f,.50f,.50f); labelC("Defaults",778,400,1.6f);
+    }
+    rect(226,430,575,20,.30f,.30f,.30f);
+    const char* tabs[]={"Display","Keyboard","Controller","Audio","Gameplay"};
+    for(int i=0;i<5;i++) labelC(tabs[i],283.5f+i*115,430,1.6f,.96f,selectedTab==i?.60f:.96f,selectedTab==i?.08f:.96f);
     if (dropdownOpen && selectedTab == 0 && dropdownRow >= 0) {
-      const char* choices[6] = {};
-      int count = 0;
-      if (dropdownRow == 0) { const char* v[]={"50%","75%","100%","125%","150%"}; for(int i=0;i<5;i++)choices[i]=v[i]; count=5; }
-      else if (dropdownRow == 1) { const char* v[]={"OFF","2X","4X"}; for(int i=0;i<3;i++)choices[i]=v[i]; count=3; }
-      else if (dropdownRow == 2) { const char* v[]={"LOW","MEDIUM","HIGH"}; for(int i=0;i<3;i++)choices[i]=v[i]; count=3; }
-      else if (dropdownRow == 3) { const char* v[]={"LOW","NORMAL","HIGH","ULTRA"}; for(int i=0;i<4;i++)choices[i]=v[i]; count=4; }
-      else if (dropdownRow == 4) { const char* v[]={"AUTO","VERY LOW","LOW","MEDIUM","HIGH","ULTRA"}; for(int i=0;i<6;i++)choices[i]=v[i]; count=6; }
-      const float popupY = dropdownRow==0?130.f:dropdownRow==1?210.f:dropdownRow==2?290.f:dropdownRow==3?330.f:420.f;
-      rect(315,popupY,190,static_cast<float>(count)*30.f,.16f,.17f,.18f);
-      for(int i=0;i<count;i++) {
-        rect(318,popupY+static_cast<float>(i)*30.f,184,29,.23f,.24f,.25f);
-        label(choices[i],330,popupY+static_cast<float>(i)*30.f+9,1.1f,.98f,.98f,.96f);
-      }
+      static const char* v[5][6]={{"50%","75%","100%","125%","150%"},{"Off","2X","4X"},{"Low","Medium","High"},{"Low","Normal","High","Ultra"},{"Auto","Very low","Low","Medium","High","Ultra"}};
+      const int count[]={5,3,3,4,6}; const float top[]={132,195,257,289,132};
+      const float px=dropdownRow==4?655.f:443.f, pw=dropdownRow==4?149.f:190.f;
+      rect(px,top[dropdownRow],pw,count[dropdownRow]*24.f,.30f,.30f,.30f);
+      for(int i=0;i<count[dropdownRow];i++) text(v[dropdownRow][i],px+9,top[dropdownRow]+i*24.f+12);
     }
-    rect(38,562,130,0,.8f,.8f,.8f);
-    label("CLOSE",40,540,1.35f,.35f,.35f,.35f);
-    if(previewTexture){ rect(690,80,290,235,.12f,.13f,.15f); label("DDS PREVIEW",710,85,1.2f,.95f,.78f,.40f); drawTexturePreviewAt(700,115,270,190); }
     drawPerformanceHud();
 }
 void handleTouch(float x,float y,int action,GraphicsSettings& s){
@@ -441,52 +412,50 @@ void handleTouch(float x,float y,int action,GraphicsSettings& s){
       if(uy>=320&&uy<=385&&ux>=540&&ux<=720){lobbyPage=2;return;}
       return;
     }
-    if(lobbyPage==4){
-      if(uy>=380&&uy<=440&&ux>=280&&ux<=470){quitRequested=true;return;}
-      if(uy>=380&&uy<=440&&ux>=550&&ux<=750){lobbyPage=0;return;}
+    if(lobbyPage==4||lobbyPage==5){
+      if(uy>=334&&uy<=372&&ux>=260&&ux<=390){if(lobbyPage==4)quitRequested=true;else lobbyPage=0;return;}
+      if(uy>=334&&uy<=372&&ux>=680&&ux<=765)lobbyPage=0;
       return;
     }
-    if(lobbyPage==5){
-      if(uy>=380&&uy<=440&&ux>=550&&ux<=750){lobbyPage=0;return;}
-      if(uy>=380&&uy<=440&&ux>=280&&ux<=470){lobbyPage=0;return;}
-      return;
-    }
-    if(lobbyPage==1 && uy>=530 && ux<150){lobbyPage=0;return;}
-    if(uy>=480&&uy<=520){if(ux<240)selectedTab=0;else if(ux<400)selectedTab=1;else if(ux<590)selectedTab=2;else if(ux<730)selectedTab=3;else selectedTab=4;dropdownOpen=false;dropdownRow=-1;return;}
+    if(uy>=397&&uy<=424&&ux>=160&&ux<=240){lobbyPage=0;dropdownOpen=false;dropdownRow=-1;return;}
+    if(uy>=426&&uy<=460&&ux>=226&&ux<801){selectedTab=(int)((ux-226)/115);dropdownOpen=false;dropdownRow=-1;return;}
     if (dropdownOpen && selectedTab == 0 && dropdownRow >= 0) {
-      const float popupY = dropdownRow==0?130.f:dropdownRow==1?210.f:dropdownRow==2?290.f:dropdownRow==3?330.f:420.f;
-      const int count = dropdownRow==0?5:dropdownRow==1?3:dropdownRow==2?3:dropdownRow==3?4:6;
-      if (ux>=315 && ux<=505 && uy>=popupY && uy<popupY+count*30.f) {
-        const int choice=static_cast<int>((uy-popupY)/30.f);
-        if(dropdownRow==0){ const int values[]={50,75,100,125,150}; s.renderScalePercent=values[choice]; }
-        else if(dropdownRow==1) s.antiAliasing=choice==0?0:choice==1?1:2;
-        else if(dropdownRow==2) s.shadowQuality=choice+1;
-        else if(dropdownRow==3) s.textureQuality=choice;
-        else { const Preset values[]={Preset::Auto,Preset::VeryLow,Preset::Low,Preset::Medium,Preset::High,Preset::Ultra}; s=makePreset(values[choice],detectDeviceCapabilities()); }
-        s.preset=Preset::Custom;
+      const int count[]={5,3,3,4,6}; const float top[]={132,195,257,289,132};
+      const float px=dropdownRow==4?655.f:443.f, pw=dropdownRow==4?149.f:190.f;
+      if(ux>=px&&ux<=px+pw&&uy>=top[dropdownRow]&&uy<top[dropdownRow]+count[dropdownRow]*24.f){
+        const int choice=(int)((uy-top[dropdownRow])/24.f);
+        if(dropdownRow==4){ const Preset values[]={Preset::Auto,Preset::VeryLow,Preset::Low,Preset::Medium,Preset::High,Preset::Ultra}; s=makePreset(values[choice],detectDeviceCapabilities()); }
+        else {
+          if(dropdownRow==0){ const int values[]={50,75,100,125,150}; s.renderScalePercent=values[choice]; }
+          else if(dropdownRow==1) s.antiAliasing=choice;
+          else if(dropdownRow==2) s.shadowQuality=choice;
+          else s.textureQuality=choice;
+          s.preset=Preset::Custom;
+        }
       }
       dropdownOpen=false; dropdownRow=-1; return;
     }
-    if (selectedTab == 3) {
-      if (uy >= 105 && uy <= 150 && ux >= 350 && ux <= 740) s.masterVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
-      else if (uy >= 160 && uy <= 205 && ux >= 350 && ux <= 740) s.musicVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
-      else if (uy >= 225 && uy <= 270 && ux >= 350 && ux <= 740) s.effectsVolume = std::max(0, std::min(100, static_cast<int>((ux-350)/390*100)));
-      else if (uy >= 285 && uy <= 325 && ux >= 340 && ux <= 470) s.reverseStereo = !s.reverseStereo;
-      else if (uy >= 330 && uy <= 370 && ux >= 340 && ux <= 470) s.soundEffectsEnabled = !s.soundEffectsEnabled;
-      else if (uy >= 375 && uy <= 415 && ux >= 340 && ux <= 470) s.musicEnabled = !s.musicEnabled;
+    const bool mid=ux>=443&&ux<=633;
+    if(selectedTab==3){
+      const int vol=std::max(0,std::min(100,(int)((ux-453)/341*100)));
+      const bool bar=ux>=443&&ux<=804, box=ux>=435&&ux<=480;
+      if(bar&&uy>=108&&uy<139)s.masterVolume=vol;
+      else if(bar&&uy>=139&&uy<171)s.musicVolume=vol;
+      else if(bar&&uy>=171&&uy<202)s.effectsVolume=vol;
+      else if(box&&uy>=202&&uy<233)s.reverseStereo=!s.reverseStereo;
+      else if(box&&uy>=233&&uy<264)s.soundEffectsEnabled=!s.soundEffectsEnabled;
+      else if(box&&uy>=264&&uy<296)s.musicEnabled=!s.musicEnabled;
       return;
     }
     if(selectedTab!=0)return;
-    if(ux>=315&&ux<=505&&uy>=102&&uy<=128){dropdownOpen=true;dropdownRow=0;return;}
-    else if(ux>=315&&ux<=505&&uy>=182&&uy<=208){dropdownOpen=true;dropdownRow=1;return;}
-    else if(ux>=315&&ux<=505&&uy>=262&&uy<=288){dropdownOpen=true;dropdownRow=2;return;}
-    else if(ux>=315&&ux<=505&&uy>=302&&uy<=328){dropdownOpen=true;dropdownRow=3;return;}
-    else if(ux>=315&&ux<=505&&uy>=392&&uy<=420){dropdownOpen=true;dropdownRow=4;return;}
-    else if(ux>=315&&ux<=355&&uy>=140&&uy<=170){s.vsync=!s.vsync;s.preset=Preset::Custom;}
-    else if(ux>=315&&ux<=675&&uy>=225&&uy<=255){brightness=std::max(0.f,std::min(1.f,(ux-315)/360.f));s.preset=Preset::Custom;}
-    else if(ux>=315&&ux<=675&&uy>=345&&uy<=375){s.renderScalePercent=50+(int)((ux-315)/360*100);s.preset=Preset::Custom;}
-    else if(ux>=315&&ux<=440&&uy>=430&&uy<=460){/* Settings are saved by the activity layer after each touch. */}
-    else if(ux>=450&&ux<=575&&uy>=430&&uy<=460){s=makePreset(Preset::Auto,detectDeviceCapabilities());}
+    auto row=[&](float cy){return uy>=cy-15&&uy<cy+15;};
+    int open=-1;
+    if(mid&&row(123))open=0; else if(mid&&row(186))open=1; else if(mid&&row(248))open=2;
+    else if(mid&&row(280))open=3; else if(ux>=655&&ux<=804&&row(123))open=4;
+    if(open>=0){dropdownOpen=true;dropdownRow=open;return;}
+    if(ux>=435&&ux<=480&&row(155)){s.vsync=!s.vsync;s.preset=Preset::Custom;}
+    else if(ux>=443&&ux<=804&&row(217)){brightness=std::max(0.f,std::min(1.f,(ux-453)/341.f));s.preset=Preset::Custom;}
+    else if(ux>=699&&ux<=858&&uy>=397&&uy<=424){s=makePreset(Preset::Auto,detectDeviceCapabilities());}
 }
 std::string takeSelectedAssetPath() {
     std::string path = selectedAssetPath;
