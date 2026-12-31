@@ -117,7 +117,8 @@ bool startMusicFromBytes(JavaVM* vm, const std::vector<uint8_t>& bytes,
     jmethodID setDataSource = env->GetMethodID(cls, "setDataSource", "(Ljava/lang/String;)V");
     jmethodID prepare = env->GetMethodID(cls, "prepare", "()V");
     jmethodID setLooping = env->GetMethodID(cls, "setLooping", "(Z)V");
-    if (!ctor || !setDataSource || !prepare || !setLooping ||
+    jmethodID setAudioStreamType = env->GetMethodID(cls, "setAudioStreamType", "(I)V");
+    if (!ctor || !setDataSource || !prepare || !setLooping || !setAudioStreamType ||
         clearException(env,error,"Android MediaPlayer methods are unavailable")) {
         env->DeleteLocalRef(cls);
         setError(error, "Android MediaPlayer methods are unavailable");
@@ -127,6 +128,12 @@ bool startMusicFromBytes(JavaVM* vm, const std::vector<uint8_t>& bytes,
     if (!local || clearException(env, error, "Could not create Android MediaPlayer")) {
         env->DeleteLocalRef(cls);
         return false;
+    }
+    // Explicitly route lobby music to Android's media/music stream. Some
+    // vendor audio policies route an unspecified native MediaPlayer differently.
+    env->CallVoidMethod(local, setAudioStreamType, static_cast<jint>(3)); // STREAM_MUSIC
+    if (clearException(env, error, "Could not select Android music audio stream")) {
+        env->DeleteLocalRef(local); env->DeleteLocalRef(cls); return false;
     }
     jstring path = env->NewStringUTF(cacheFile.c_str());
     env->CallVoidMethod(local, setDataSource, path);
