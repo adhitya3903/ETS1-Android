@@ -3,6 +3,7 @@
 #include "scs_model.h"
 #include <android/asset_manager.h>
 #include "scs_asset_catalog.h"
+#include "profile_store.h"
 #include <string>
 #include <vector>
 
@@ -17,6 +18,8 @@ void setLobbyMaterialTexture(unsigned int texture);
 void setLobbyMaterialTextures(const std::vector<unsigned int>& texturesByPiece);
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog);
 void setSaveGameSlots(const std::vector<std::string>& slots);
+void setDriverProfiles(const std::vector<DriverProfile>& profiles, const std::string& activeId);
+bool consumeProfileSelectionRequest(std::string& profileId);
 void setLogoFile(const char* path);
 void loadUiPrefs(const std::string& path);
 void setStartupProgress(float progress, bool finished);

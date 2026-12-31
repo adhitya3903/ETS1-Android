@@ -139,6 +139,29 @@ static int32_t handleInput(android_app*, AInputEvent* event) {
         }
         refreshSaveSlots();
     }
+    std::string requestedProfile;
+    if (ets1::consumeProfileSelectionRequest(requestedProfile)) {
+        ets1::ProfileStore profiles(storagePaths.root + "/profiles");
+        std::string profileError;
+        if (profiles.select(requestedProfile, &profileError)) {
+            ets1::DriverProfile active;
+            ets1::CareerState career;
+            if (profiles.active(active, &profileError) && profiles.loadCareer(active.id, career, &profileError)) {
+                LOGI("Selected profile %s: money=%d xp=%d truck=%d city=%s", active.displayName.c_str(), career.money, career.experience, career.truckId, career.currentCity.c_str());
+                ets1::appendGameLog(storagePaths, "Selected profile: " + active.displayName);
+            } else {
+                LOGE("Profile selected but career state could not be loaded: %s", profileError.c_str());
+                ets1::appendGameLog(storagePaths, "WARNING: profile career state unavailable: " + profileError);
+            }
+        } else {
+            LOGE("Could not select profile: %s", profileError.c_str());
+            ets1::appendGameLog(storagePaths, "ERROR: profile selection failed: " + profileError);
+        }
+        const auto items = profiles.list();
+        ets1::DriverProfile active;
+        const std::string activeId = profiles.active(active) ? active.id : std::string();
+        ets1::setDriverProfiles(items, activeId);
+    }
     if (ets1::consumeNewProfileRequest()) {
         // Port-owned starter profile; proprietary ETS1 .sii decoding remains separate.
         ets1::ProfileStore profiles(storagePaths.root + "/profiles");
@@ -164,6 +187,10 @@ static int32_t handleInput(android_app*, AInputEvent* event) {
             LOGE("Could not create Android career profile: %s", profileError.c_str());
             ets1::appendGameLog(storagePaths, "ERROR: profile creation failed: " + profileError);
         }
+        const auto items = profiles.list();
+        ets1::DriverProfile active;
+        const std::string activeId = profiles.active(active) ? active.id : std::string();
+        ets1::setDriverProfiles(items, activeId);
     }
     if (ets1::consumeLoadSaveRequest()) {
         LOGI("Load requested, but ETS1 save parser/game-state restore is not implemented yet");
@@ -662,6 +689,13 @@ static void handleCmd(android_app* app, int32_t cmd) {
             ets1::appendGameLog(storagePaths, "User folders: Documents, Metadata, Others");
         }
         refreshSaveSlots();
+        if (!storagePaths.root.empty()) {
+            ets1::ProfileStore profiles(storagePaths.root + "/profiles");
+            const auto items = profiles.list();
+            ets1::DriverProfile active;
+            const std::string activeId = profiles.active(active) ? active.id : std::string();
+            ets1::setDriverProfiles(items, activeId);
+        }
         graphicsConfigPath = storagePaths.config.empty()
             ? std::string(app->activity->internalDataPath) + "/graphics.cfg"
             : storagePaths.config;

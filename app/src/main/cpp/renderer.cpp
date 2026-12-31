@@ -23,6 +23,10 @@ int selectedTab=0;
 int lobbyPage=0; // 0 lobby, 1 options, 2 load-game panel, 3 credits, 4 confirmation, 5 new game, 6 asset browser
 std::vector<std::string> browserAssets;
 std::vector<std::string> saveGameSlots;
+std::vector<DriverProfile> driverProfiles;
+std::string activeProfileId;
+std::string requestedProfileId;
+bool profileSelectionRequested=false;
 size_t selectedSaveSlot=0;
 size_t savePage=0;
 bool deleteSaveRequested=false;
@@ -463,6 +467,8 @@ void drawScene(const GraphicsSettings& s) {
         drawLobby(-1);
         rect(805,28,180,34,.86f,.86f,.86f);
         labelC("Asset Browser",895,39,1.1f,.35f,.35f,.35f);
+        rect(28,28,180,34,.86f,.86f,.86f);
+        labelC("Driver Profiles",118,39,1.1f,.35f,.35f,.35f);
         drawPerformanceHud();
         return;
     }
@@ -540,6 +546,22 @@ void drawScene(const GraphicsSettings& s) {
       label("BACK",60,540,1.4f,.35f,.35f,.35f);
         drawPerformanceHud();
         return;
+    }
+    if (lobbyPage == 8) {
+      rect(0,0,1024,600,.08f,.09f,.10f,.55f);
+      rect(250,65,524,480,.94f,.94f,.93f);
+      labelC("SELECT DRIVER PROFILE",512,82,1.8f,.78f,.42f,.08f);
+      const size_t first=0;
+      if(driverProfiles.empty()) labelC("NO DRIVER PROFILES",512,270,1.4f,.30f,.30f,.30f);
+      for(size_t i=0;i<driverProfiles.size() && i<8;i++) {
+        const float y=130.f+static_cast<float>(i)*43.f;
+        const bool active=driverProfiles[i].id==activeProfileId;
+        rect(290,y,444,36,active?.72f:.78f,active?.82f:.78f,active?.68f:.78f);
+        label(driverProfiles[i].displayName.c_str(),312,y+11,1.35f,.15f,.15f,.15f);
+        if(active) label("ACTIVE",650,y+11,0.9f,.20f,.42f,.18f);
+      }
+      rect(430,500,164,30,.28f,.28f,.29f); labelC("BACK",512,508,1.2f);
+      drawPerformanceHud(); return;
     }
     if (lobbyPage == 7) {
       rect(0,0,1024,600,.08f,.09f,.10f,.55f);
@@ -632,6 +654,7 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
     if(action!=1)return;
     if(lobbyPage==0){
       if(ux>=800&&uy>=20&&uy<=75){lobbyPage=6;browserPage=0;return;}
+      if(ux>=28&&ux<=208&&uy>=20&&uy<=75){lobbyPage=8;return;}
       if(uy>=475&&uy<=555){
         if(ux<205){lobbyPage=5;}
         else if(ux<420){lobbyPage=2;}
@@ -682,6 +705,14 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
       return;
     }
     if(lobbyPage==3){if(uy>420||uy<80)lobbyPage=0;return;}
+    if(lobbyPage==8){
+      if(uy>=495&&uy<=545&&ux>=420&&ux<=600){lobbyPage=0;return;}
+      if(uy>=130&&uy<474&&ux>=290&&ux<=734){
+        const size_t index=static_cast<size_t>((uy-130)/43.f);
+        if(index<driverProfiles.size() && index<8){requestedProfileId=driverProfiles[index].id;profileSelectionRequested=true;lobbyPage=0;}
+      }
+      return;
+    }
     if(lobbyPage==7){
       if(uy>=320&&uy<=385&&ux>=300&&ux<=480){deleteSaveRequested=true;lobbyPage=2;return;}
       if(uy>=320&&uy<=385&&ux>=540&&ux<=720){lobbyPage=2;return;}
@@ -755,6 +786,17 @@ bool consumeLoadSaveRequest(){const bool v=loadSaveRequested;loadSaveRequested=f
 bool consumeNewProfileRequest(){const bool v=newProfileRequested;newProfileRequested=false;return v;}
 size_t selectedSaveGameIndex(){return selectedSaveSlot;}
 void removeSaveGameSlot(size_t index){if(index<saveGameSlots.size()){saveGameSlots.erase(saveGameSlots.begin()+static_cast<std::ptrdiff_t>(index));if(selectedSaveSlot>=saveGameSlots.size())selectedSaveSlot=saveGameSlots.empty()?0:saveGameSlots.size()-1;}}
+void setDriverProfiles(const std::vector<DriverProfile>& profiles, const std::string& activeId) {
+    driverProfiles = profiles;
+    activeProfileId = activeId;
+}
+bool consumeProfileSelectionRequest(std::string& profileId) {
+    if (!profileSelectionRequested) return false;
+    profileId = requestedProfileId;
+    requestedProfileId.clear();
+    profileSelectionRequested = false;
+    return true;
+}
 void setSaveGameSlots(const std::vector<std::string>& slots) {
     saveGameSlots = slots;
     selectedSaveSlot = 0;
