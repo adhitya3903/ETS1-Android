@@ -17,6 +17,9 @@ struct GraphicsSettings {
     int musicVolume = 80;
     int effectsVolume = 100;
     int engineVolume = 100;
+    bool reverseStereo = false;
+    bool soundEffectsEnabled = true;
+    bool musicEnabled = true;
 };
 
 struct DeviceCapabilities {
