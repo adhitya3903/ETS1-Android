@@ -14,6 +14,8 @@
 #include "gl_texture.h"
 #include <algorithm>
 #include <cctype>
+#include <dirent.h>
+#include <algorithm>
 
 #define LOG_TAG "ETS1Android"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -29,6 +31,22 @@ static ets1::ScsArchive gameArchive;
 static ets1::AssetCatalog assetCatalog;
 static ets1::SessionController sessionController;
 static GLuint diagnosticTexture = 0;
+
+static void refreshSaveSlots() {
+    std::vector<std::string> slots;
+    if (!storagePaths.save.empty()) {
+        DIR* directory = opendir(storagePaths.save.c_str());
+        if (directory) {
+            while (dirent* entry = readdir(directory)) {
+                if (entry->d_name[0] == '.') continue;
+                slots.emplace_back(entry->d_name);
+            }
+            closedir(directory);
+            std::sort(slots.begin(), slots.end());
+        }
+    }
+    ets1::setSaveGameSlots(slots);
+}
 
 static int32_t handleInput(android_app*, AInputEvent* event) {
     if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) return 0;
@@ -128,6 +146,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
             ets1::appendGameLog(storagePaths, "Session mode: OFFLINE READY (online is optional)");
             ets1::appendGameLog(storagePaths, "User folders: Documents, Metadata, Others");
         }
+        refreshSaveSlots();
         graphicsConfigPath = storagePaths.config.empty()
             ? std::string(app->activity->internalDataPath) + "/graphics.cfg"
             : storagePaths.config;
