@@ -86,6 +86,7 @@ void drawTexturePreview(){
 void resizeRenderer(int width,int height){screenW=width;screenH=height;glViewport(0,0,width,height);sx=width/1024.f;sy=height/600.f;}
 void drawFrame(const GraphicsSettings& s) {
     const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - launchTime).count();
+    // Phase 1: Hachiroku port splash. Phase 2: ETS1-style loading screen.
     if (elapsed < 2.8f) {
         glClearColor(.025f,.045f,.065f,1); glClear(GL_COLOR_BUFFER_BIT);
         rect(0,0,1024,7,.68f,.52f,.28f);
@@ -98,6 +99,24 @@ void drawFrame(const GraphicsSettings& s) {
         label("A PORTING PROJECT BY",380,380,1.25f,.68f,.73f,.77f);
         label("HACHIROKU OFFICIAL",365,410,1.8f,.96f,.96f,.94f);
         label("BUILT FOR THE ROAD. REIMAGINED FOR ANDROID.",270,500,1.0f,.62f,.68f,.73f);
+        return;
+    }
+    if (elapsed < 6.4f) {
+        const float loadingTime = elapsed - 2.8f;
+        const float progress = std::min(1.0f, loadingTime / 3.6f);
+        const int dots = (static_cast<int>(loadingTime * 2.0f) % 3) + 1;
+        glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
+        label("EURO TRUCK",374,194,3.0f,1.0f,.61f,.02f);
+        label("SIMULATOR",438,250,2.5f,.70f,.05f,.08f);
+        label("LOADING",454,340,1.8f,.35f,.35f,.35f);
+        if (dots >= 1) label(".",535,340,1.8f,.35f,.35f,.35f);
+        if (dots >= 2) label(".",547,340,1.8f,.35f,.35f,.35f);
+        if (dots >= 3) label(".",559,340,1.8f,.35f,.35f,.35f);
+        rect(388,395,248,4,.80f,.80f,.80f);
+        rect(388,395,248*progress,4,.95f,.62f,.02f);
+        rect(388,395,4,30,.95f,.62f,.02f);
+        rect(632,395,4,30,.95f,.62f,.02f);
+        rect(388,421,248,4,.80f,.80f,.80f);
         return;
     }
     glClearColor(.84f,.84f,.82f,1); glClear(GL_COLOR_BUFFER_BIT);
