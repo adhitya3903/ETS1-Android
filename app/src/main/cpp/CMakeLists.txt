@@ -10,6 +10,7 @@ target_include_directories(app-glue PUBLIC
 
 add_library(ets1 SHARED
     main.cpp
+    audio_player.cpp
     renderer.cpp
     font_renderer.cpp
     graphics_settings.cpp
