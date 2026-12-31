@@ -1,5 +1,9 @@
 name: Android CI
 
+concurrency:
+  group: ets1-android-debug-signing-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   push:
     branches: [main]
