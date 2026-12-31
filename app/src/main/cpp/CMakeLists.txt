@@ -23,6 +23,7 @@ add_library(ets1 SHARED
     gl_texture.cpp
     storage_paths.cpp
     session_controller.cpp
+    profile_store.cpp
     frame_stats.cpp
     png_asset_texture.cpp
 )

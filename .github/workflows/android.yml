@@ -80,6 +80,13 @@ jobs:
             -o /tmp/session_controller_test
           /tmp/session_controller_test
 
+      - name: Run profile and career save regression tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \
+            tests/profile_store_test.cpp app/src/main/cpp/profile_store.cpp \
+            -o /tmp/profile_store_test
+          /tmp/profile_store_test
+
       - name: Run frame telemetry regression tests
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Iapp/src/main/cpp \
