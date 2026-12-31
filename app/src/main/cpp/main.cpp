@@ -283,6 +283,10 @@ void android_main(android_app* app) {
                 }
             }
             ets1::drawFrame(graphicsSettings);
+            if (ets1::consumeQuitRequest()) {
+                ANativeActivity_finish(app->activity);
+                app->destroyRequested = 1;
+            }
             if (eglSwapBuffers(display, surface) != EGL_TRUE) {
                 LOGE("eglSwapBuffers failed");
                 destroyEgl();
