@@ -29,14 +29,6 @@ float brightness=0.72f;
 const auto launchTime = std::chrono::steady_clock::now();
 FrameStats frameStats;
 
-void drawPerformanceHud() {
-    const std::string value = frameStats.ready()
-        ? "FPS " + std::to_string(frameStats.fps()) + "  " +
-          std::to_string(static_cast<int>(frameStats.averageFrameMs() * 10.0f) / 10.0f) + " MS"
-        : "FPS --  MEASURING";
-    rect(824, 8, 190, 24, .08f, .10f, .12f, .88f);
-    label(value.c_str(), 835, 15, .95f, .78f, .91f, .82f);
-}
 
 void rect(float x,float y,float w,float h,float r,float g,float b,float a=1.f) {
     int left=(int)(x*sx), top=(int)(y*sy);
@@ -73,6 +65,15 @@ void glyph(char c,float x,float y,float scale,float r,float g,float b) {
 void label(const char* s,float x,float y,float scale,float r=.96f,float g=.96f,float b=.96f){
     if(textRendererReady()){ drawText(s,x,y,scale,r,g,b); return; }
     for(;*s;s++,x+=6*scale) glyph(*s,x,y,scale,r,g,b);
+}
+
+void drawPerformanceHud() {
+    const std::string value = frameStats.ready()
+        ? "FPS " + std::to_string(frameStats.fps()) + "  " +
+          std::to_string(static_cast<int>(frameStats.averageFrameMs() * 10.0f) / 10.0f) + " MS"
+        : "FPS --  MEASURING";
+    rect(824, 8, 190, 24, .08f, .10f, .12f, .88f);
+    label(value.c_str(), 835, 15, .95f, .78f, .91f, .82f);
 }
 void dropdown(float x,float y,float w,const char* value) {
     rect(x,y,w,26,.20f,.20f,.21f); label(value,x+10,y+8,1.45f);
@@ -118,6 +119,8 @@ void drawTexturePreviewAt(float x,float y,float w,float h){
 }
 void resizeRenderer(int width,int height){screenW=width;screenH=height;glViewport(0,0,width,height);sx=width/1024.f;sy=height/600.f;}
 void drawFrame(const GraphicsSettings& s) {
+    const auto frameNow = std::chrono::steady_clock::now();
+    frameStats.frame(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(frameNow.time_since_epoch()).count()));
     const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - launchTime).count();
     // Phase 1: Hachiroku port splash. Phase 2: ETS1-style loading screen.
     if (elapsed < 2.8f) {
@@ -132,6 +135,7 @@ void drawFrame(const GraphicsSettings& s) {
         label("A PORTING PROJECT BY",380,380,1.25f,.68f,.73f,.77f);
         label("HACHIROKU OFFICIAL",365,410,1.8f,.96f,.96f,.94f);
         label("BUILT FOR THE ROAD. REIMAGINED FOR ANDROID.",270,500,1.0f,.62f,.68f,.73f);
+        drawPerformanceHud();
         return;
     }
     if (elapsed < 6.4f) {
@@ -150,6 +154,7 @@ void drawFrame(const GraphicsSettings& s) {
         rect(388,395,4,30,.95f,.62f,.02f);
         rect(632,395,4,30,.95f,.62f,.02f);
         rect(388,421,248,4,.80f,.80f,.80f);
+        drawPerformanceHud();
         return;
     }
     glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
@@ -187,7 +192,8 @@ void drawFrame(const GraphicsSettings& s) {
       }
       label("SCS SOFTWARE",445,555,1.0f,.45f,.45f,.44f);
       label("1.3",950,566,1.0f,.95f,.62f,.12f);
-      return;
+        drawPerformanceHud();
+        return;
     }
     if (lobbyPage == 6) {
       rect(0,0,1024,600,.94f,.94f,.93f);
@@ -226,7 +232,8 @@ void drawFrame(const GraphicsSettings& s) {
       rect(310,535,110,28,.25f,.25f,.26f); label("NEXT",340,544,1.1f);
       label("PAGE",450,544,1.0f,.3f,.3f,.3f);
       label(std::to_string(browserPage+1).c_str(),500,544,1.0f,.3f,.3f,.3f);
-      return;
+        drawPerformanceHud();
+        return;
     }
     if (lobbyPage == 2) {
       rect(0,0,1024,600,1.f,1.f,1.f);
@@ -238,14 +245,16 @@ void drawFrame(const GraphicsSettings& s) {
       label("NO SAVE GAMES FOUND",385,270,1.5f,.95f,.95f,.95f);
       label("SAVE / LOAD SUPPORT IS COMING LATER",340,300,1.0f,.92f,.92f,.92f);
       label("CLOSE",315,445,1.3f,.35f,.35f,.35f);
-      return;
+        drawPerformanceHud();
+        return;
     }
     if (lobbyPage == 3) {
       label("CREDITS",450,130,2.0f,.95f,.60f,.08f);
       label("HACHIROKU OFFICIAL",380,220,1.8f,.25f,.35f,.48f);
       label("UNOFFICIAL ANDROID PORT PROJECT",340,265,1.1f,.4f,.4f,.4f);
       label("BACK",60,540,1.4f,.35f,.35f,.35f);
-      return;
+        drawPerformanceHud();
+        return;
     }
     if (lobbyPage == 4 || lobbyPage == 5) {
       rect(280,205,464,175,.78f,.78f,.77f);
@@ -253,7 +262,8 @@ void drawFrame(const GraphicsSettings& s) {
       label(lobbyPage==4?"QUIT GAME":"NEW GAME",425,250,1.8f,.25f,.25f,.25f);
       label(lobbyPage==4?"EXIT ACTION NOT CONNECTED":"GAME STARTUP NOT READY",350,280,1.0f,.45f,.45f,.45f);
       label("BACK",470,325,1.5f,.95f,.55f,.08f);
-      return;
+        drawPerformanceHud();
+        return;
     }
     glClearColor(.84f,.84f,.82f,1); glClear(GL_COLOR_BUFFER_BIT);
     // PC-inspired translucent options window, with safe margins for portrait and landscape.
