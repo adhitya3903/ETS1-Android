@@ -2,7 +2,7 @@
 
 An experimental native Android port/reimplementation project targeting the data formats used by **Euro Truck Simulator 1.3**. The project is not a port of the original Windows executable: it is a new Android runtime being built incrementally.
 
-## Current status (31 December 2026)
+## Current status (1 January 2027)
 
 **Build status:** GitHub Actions run [#227](https://github.com/adhitya3903/ETS1-Android/actions/runs/53002641755) passed. It runs native regression tests and builds/signature-checks both Android variants:
 - Standard: Android 6.0+ (API 23+), application ID `com.ets1.mobile.port`.
@@ -19,14 +19,14 @@ A successful CI build proves compilation, tests and APK packaging; it does **not
 - DDS CPU decode for supported legacy DXT1/DXT3/DXT5 and selected uncompressed layouts; DDS diagnostic preview in Asset Browser.
 - PMD material-reference scanning and TOBJ texture-path parsing for the observed signature.
 - Provisional MAT text-reference scanner. Actual MAT variants in a user's complete archive still need validation.
-- UV-aware OpenGL ES showroom shader and a first static mesh display path. The model is presented with a gentle automatic left/right showroom turn (not free 360-degree camera control). Texture-to-submesh/material binding is not complete.
+- UV-aware OpenGL ES showroom with independent PMG piece draw ranges and per-piece DDS texture binding. The loader resolves multiple PMD → MAT → TOBJ → DDS chains in PMD reference order, with a bounded 12-material / 32 MiB decode budget and neutral fallback for missing maps. The PMD-reference-to-PMG-piece order is still best-effort pending validation across every ETS1 truck variant. The model keeps the gentle automatic left/right showroom turn.
 - Profile/career storage library with tests. It is not yet wired into the New Game / Load UI.
 - Save-slot listing/deletion UI and frame-time telemetry foundation. Loading a save does not yet restore a career/game world.
 - Graphics settings persistence, lobby audio foundation and offline-first session controller.
 
 ## What is not playable yet
 
-This is **not yet a complete ETS1 game**. There is no validated end-to-end PMG + PMD + MAT + TOBJ + DDS material pipeline, finished textured truck showroom, road/world loader, vehicle physics, traffic, driving controls, or working career save restoration. The current Asset Browser is a diagnostic catalog/preview tool, not a full model/material editor. Online multiplayer and on-foot exploration are future stages.
+This is **not yet a complete ETS1 game**. The static showroom material path is integrated but still needs visual validation against the user's full archive, and not every proprietary PMG/PMD/MAT/TOBJ/DDS variant is supported. Animated/skinned models, road/world loading, vehicle physics, traffic, driving controls, and working career save restoration are not complete. The current Asset Browser is a diagnostic catalog/preview tool, not a full model/material editor. Online multiplayer and on-foot exploration are future stages.
 
 ## Game data (BYO data)
 

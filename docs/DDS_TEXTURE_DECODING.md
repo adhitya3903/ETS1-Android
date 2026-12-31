@@ -7,25 +7,25 @@
 - CPU decoding supports the currently recognized legacy DXT1 (including transparent mode), DXT3, DXT5, and selected 24-bit BGR / 32-bit BGRA channel-mask layouts.
 - The top mip is emitted as tightly packed RGBA8 pixels.
 - Asset Browser can select a DDS and show a diagnostic texture preview.
-- The showroom shader accepts UV coordinates and a texture sampler; a texture setter exists. The current lobby presentation applies a gentle automatic left/right turn to the selected mesh rather than exposing free 360-degree drag rotation.
+- The showroom shader accepts UV coordinates and binds textures per preserved PMG piece. The loader resolves up to 12 PMD material references through MAT → TOBJ → DDS with a 32 MiB decoded-texture budget. Missing/unsupported maps render with the neutral fallback. The lobby presentation applies a gentle automatic left/right turn rather than free 360-degree drag rotation.
 
 ## Partial / provisional parsers
 
 - PMG: partial static mesh geometry path for the observed supported format. It is not a complete implementation of every Prism model variant.
-- PMD: scans bounded data for safe, NUL-terminated `.mat` references. It does not yet decode all mesh groups, material slots or submesh mappings.
+- PMD: scans bounded data for safe, NUL-terminated `.mat` references while preserving source order. Full PMD material-slot/group semantics are not yet decoded; the current piece-index association uses reference order as a best-effort bridge.
 - TOBJ: parses the observed `0x70B10A01` signature and a bounded DDS path field. Other variants need samples and tests.
-- MAT: current implementation scans quoted text strings ending in `.tobj`. This is provisional; binary/other MAT variants and actual archive coverage are not yet validated.
+- MAT: scans bounded printable path tokens for `.tobj` references, including quoted, unquoted and binary-wrapped path strings. This is more tolerant but still provisional until checked against all real MAT variants.
 
 ## Not implemented end-to-end
 
-The current code does not yet resolve a real truck's complete PMD material slots through MAT → TOBJ → DDS and bind the resulting textures to the corresponding PMG submeshes. A diagnostic DDS preview or a UV-capable shader does not mean the truck is fully textured. The showroom is an early static-mesh path with automatic left/right presentation, not a completed interactive showroom. Reliable display of the intended truck mesh and per-part texture binding still require validation.
+The current code resolves multiple PMD material references through MAT → TOBJ → DDS and binds successfully decoded base maps per PMG piece using PMD reference order. This association is best-effort, not a claim that all proprietary PMD material-slot formats are decoded. A diagnostic DDS preview or a successful CI build does not prove the selected truck is visually correct; the showroom still requires emulator/device validation against the user's actual archive.
 
 ## Safety and memory limits
 
 - DDS dimensions and decoded output size are bounded by the parser/decoder.
 - Compressed payload lengths are checked before decoding.
 - Unsupported DX10 headers, unrecognized FourCC codecs and unsupported channel masks fail rather than being silently interpreted.
-- Texture caching, per-submesh materials, mip selection and GPU-memory budgeting remain future work.
+- Texture caching and mip selection remain future work; the current showroom loader applies explicit count and decoded-memory budgets.
 
 ## Next validation steps
 

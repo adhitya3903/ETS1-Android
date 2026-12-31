@@ -132,12 +132,14 @@ void drawLobbyModel(){
     glVertexAttribPointer(static_cast<GLuint>(lobbyNormal),3,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(3*sizeof(float)));
     glVertexAttribPointer(static_cast<GLuint>(lobbyUv),2,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(6*sizeof(float)));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,lobbyIndexBuffer);
-    // Keep each PMG piece as an independent draw range. This is the basis for
-    // per-piece material binding; never merge away the original piece boundaries.
+    // Keep each PMG piece as an independent draw range and bind its own texture.
+    // Missing piece maps use the neutral shader instead of borrowing another part's map.
     for(const auto& section:lobbySubmeshes){
         if(section.indexCount==0 || section.firstIndex+section.indexCount>static_cast<uint32_t>(lobbyIndexCount)) continue;
-        const GLuint pieceTexture = section.pieceIndex < lobbyMaterialTextures.size()
-            ? lobbyMaterialTextures[section.pieceIndex] : lobbyMaterialTexture;
+        const GLuint pieceTexture = !lobbyMaterialTextures.empty()
+            ? (section.pieceIndex < lobbyMaterialTextures.size()
+                ? lobbyMaterialTextures[section.pieceIndex] : 0u)
+            : lobbyMaterialTexture;
         glBindTexture(GL_TEXTURE_2D,pieceTexture);
         glUniform1f(lobbyHasTexture,pieceTexture ? 1.f : 0.f);
         glDrawElements(GL_TRIANGLES,static_cast<GLsizei>(section.indexCount),GL_UNSIGNED_SHORT,
