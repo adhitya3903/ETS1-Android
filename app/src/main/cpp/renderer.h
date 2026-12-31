@@ -13,6 +13,7 @@ void handleTouch(float x, float y, int action, GraphicsSettings& settings);
 void setDiagnosticTexture(unsigned int texture);
 void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCatalog& catalog);
 void setSaveGameSlots(const std::vector<std::string>& slots);
+void setLogoFile(const char* path);
 void setStartupProgress(float progress, bool finished);
 bool consumeDeleteSaveRequest();
 bool consumeLoadSaveRequest();

@@ -1,3 +1,5 @@
+#include <atomic>
+#include <thread>
 #include <android_native_app_glue.h>
 #include <android/log.h>
 #include <android/input.h>
@@ -167,7 +169,10 @@ static bool initEgl(ANativeWindow* window) {
     return eglMakeCurrent(display, surface, surface, context) == EGL_TRUE;
 }
 
+static int appliedVsync = -1;
+
 static void destroyEgl() {
+    appliedVsync = -1; // surface baru harus diset ulang
     if (display != EGL_NO_DISPLAY) {
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
@@ -179,49 +184,22 @@ static void destroyEgl() {
     context = EGL_NO_CONTEXT;
 }
 
-static void handleCmd(android_app* app, int32_t cmd) {
-    if ((cmd == APP_CMD_CONFIG_CHANGED || cmd == APP_CMD_WINDOW_RESIZED) &&
-        app->window && display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
-        const int width = ANativeWindow_getWidth(app->window);
-        const int height = ANativeWindow_getHeight(app->window);
-        ets1::resizeRenderer(width, height);
-        LOGI("Display resized: %dx%d", width, height);
-    } else if (cmd == APP_CMD_INIT_WINDOW && app->window) {
-        if (!initEgl(app->window)) {
-            LOGE("EGL initialization failed");
-            return;
-        }
-        ets1::initRenderer(app->activity->assetManager);
-        ets1::setStartupProgress(0.08f, false);
-        ets1::resizeRenderer(ANativeWindow_getWidth(app->window),
-                             ANativeWindow_getHeight(app->window));
-        const ets1::DeviceCapabilities device = ets1::detectDeviceCapabilities();
-        std::string storageError;
-        const std::string appFilesPath = app->activity->externalDataPath
-            ? app->activity->externalDataPath : app->activity->internalDataPath;
-        if (!ets1::initializeStorage(appFilesPath, storagePaths, &storageError)) {
-            LOGE("Storage initialization failed: %s", storageError.c_str());
-        } else {
-            ets1::appendGameLog(storagePaths, "Hachiroku Official - ETS1 Android started");
-            ets1::appendGameLog(storagePaths, "Session mode: OFFLINE READY (online is optional)");
-            ets1::appendGameLog(storagePaths, "User folders: Documents, Metadata, Others");
-        }
-        refreshSaveSlots();
-        ets1::setStartupProgress(0.22f, false);
-        graphicsConfigPath = storagePaths.config.empty()
-            ? std::string(app->activity->internalDataPath) + "/graphics.cfg"
-            : storagePaths.config;
-        graphicsSettings = ets1::loadGraphicsSettings(graphicsConfigPath, device);
-        ets1::setStartupProgress(0.34f, false);
-        if (!ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings)) {
-            LOGE("Could not save graphics settings to %s", graphicsConfigPath.c_str());
-            ets1::appendGameLog(storagePaths, "ERROR: Could not save graphics config");
-        }
+static std::thread loadThread;
+static std::atomic<bool> loadDone{false};
+static std::atomic<float> loadProgress{0.1f};
+static bool loadStarted = false, uiApplied = false, hasTexture = false;
+static std::vector<std::string> pendingEntries;
+static ets1::DecodedTexture pendingTexture;
+
+// berjalan di thread terpisah: tidak boleh memanggil OpenGL di sini
+static void loadGameData(std::string filesPath) {
         const std::string archivePath = storagePaths.baseArchive.empty()
-            ? std::string(app->activity->externalDataPath) + "/Metadata/base.scs"
+            ? filesPath + "/Metadata/base.scs"
             : storagePaths.baseArchive;
+        loadProgress = 0.4f;
         std::string archiveError;
         if (gameArchive.open(archivePath, &archiveError)) {
+            loadProgress = 0.6f;
             assetCatalog = ets1::buildAssetCatalog(gameArchive);
             std::vector<std::string> browserEntries;
             browserEntries.reserve(assetCatalog.modelGeometry + assetCatalog.modelDescriptors +
@@ -238,10 +216,10 @@ static void handleCmd(android_app* app, int32_t cmd) {
                     browserEntries.push_back(entry.name);
                 }
             }
-            ets1::setAssetBrowserData(browserEntries, assetCatalog);
+            pendingEntries = std::move(browserEntries);
             LOGI("Mounted ETS1 archive: %s (%zu entries)", archivePath.c_str(), gameArchive.entryCount());
             ets1::appendGameLog(storagePaths, "Mounted base.scs successfully");
-            ets1::setStartupProgress(0.82f, false);
+            loadProgress = 0.82f;
             LOGI("Asset catalog: pmg=%zu pmd=%zu pma=%zu pmc=%zu ppd=%zu dds=%zu tobj=%zu mat=%zu sii=%zu ogg=%zu other=%zu",
                  assetCatalog.modelGeometry, assetCatalog.modelDescriptors, assetCatalog.animations,
                  assetCatalog.collisions, assetCatalog.prefabs, assetCatalog.textures,
@@ -290,29 +268,76 @@ static void handleCmd(android_app* app, int32_t cmd) {
                 ets1::DecodedTexture decoded;
                 std::string textureError;
                 if (ets1::loadDdsRgba8(gameArchive, entry.name, decoded, &textureError)) {
-                    diagnosticTexture = ets1::uploadDdsTexture(decoded, &textureError);
-                    if (diagnosticTexture != 0) { ets1::setDiagnosticTexture(diagnosticTexture);
-                        LOGI("DDS diagnostic upload OK: %s (%ux%u, %zu RGBA bytes)",
-                             entry.name.c_str(), decoded.info.width, decoded.info.height,
-                             decoded.rgba.size());
-                        ets1::appendGameLog(storagePaths, "DDS diagnostic upload OK: " + entry.name);
-                    } else {
-                        LOGE("DDS upload failed for %s: %s", entry.name.c_str(), textureError.c_str());
-                    }
+                    pendingTexture = std::move(decoded);
+                    hasTexture = true;
                     break;
                 }
                 LOGI("Skipping unsupported DDS %s: %s", entry.name.c_str(), textureError.c_str());
             }
-            if (diagnosticTexture == 0) {
-                LOGI("No compatible DDS found in first %zu candidates", ddsCandidatesChecked);
-            }
-            const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-            (void)gpu;
         } else {
             LOGI("ETS1 data not mounted yet: %s (%s)", archivePath.c_str(), archiveError.c_str());
             ets1::appendGameLog(storagePaths, "WARNING: base.scs not mounted: " + archiveError);
-            ets1::setStartupProgress(0.82f, false);
+            loadProgress = 0.82f;
         }
+    loadDone = true;
+}
+
+// dipanggil di thread utama setiap frame
+static void pollLoading() {
+    if (uiApplied) return;
+    if (!loadDone) { ets1::setStartupProgress(loadProgress, false); return; }
+    if (loadThread.joinable()) loadThread.join();
+    ets1::setAssetBrowserData(pendingEntries, assetCatalog);
+    if (hasTexture) {
+        std::string error;
+        diagnosticTexture = ets1::uploadDdsTexture(pendingTexture, &error);
+        if (diagnosticTexture != 0) ets1::setDiagnosticTexture(diagnosticTexture);
+    }
+    ets1::setStartupProgress(1.0f, true);
+    uiApplied = true;
+}
+
+static void handleCmd(android_app* app, int32_t cmd) {
+    if ((cmd == APP_CMD_CONFIG_CHANGED || cmd == APP_CMD_WINDOW_RESIZED) &&
+        app->window && display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
+        const int width = ANativeWindow_getWidth(app->window);
+        const int height = ANativeWindow_getHeight(app->window);
+        ets1::resizeRenderer(width, height);
+        LOGI("Display resized: %dx%d", width, height);
+    } else if (cmd == APP_CMD_INIT_WINDOW && app->window) {
+        if (!initEgl(app->window)) {
+            LOGE("EGL initialization failed");
+            return;
+        }
+        ets1::initRenderer(app->activity->assetManager);
+        ets1::resizeRenderer(ANativeWindow_getWidth(app->window),
+                             ANativeWindow_getHeight(app->window));
+        const ets1::DeviceCapabilities device = ets1::detectDeviceCapabilities();
+        std::string storageError;
+        const std::string appFilesPath = app->activity->externalDataPath
+            ? app->activity->externalDataPath : app->activity->internalDataPath;
+        if (!ets1::initializeStorage(appFilesPath, storagePaths, &storageError)) {
+            LOGE("Storage initialization failed: %s", storageError.c_str());
+        } else {
+            ets1::appendGameLog(storagePaths, "Hachiroku Official - ETS1 Android started");
+            ets1::appendGameLog(storagePaths, "Session mode: OFFLINE READY (online is optional)");
+            ets1::appendGameLog(storagePaths, "User folders: Documents, Metadata, Others");
+        }
+        refreshSaveSlots();
+        graphicsConfigPath = storagePaths.config.empty()
+            ? std::string(app->activity->internalDataPath) + "/graphics.cfg"
+            : storagePaths.config;
+        graphicsSettings = ets1::loadGraphicsSettings(graphicsConfigPath, device);
+        if (!ets1::saveGraphicsSettings(graphicsConfigPath, graphicsSettings)) {
+            LOGE("Could not save graphics settings to %s", graphicsConfigPath.c_str());
+            ets1::appendGameLog(storagePaths, "ERROR: Could not save graphics config");
+        }
+        ets1::setLogoFile((storagePaths.metadata + "/logo.png").c_str());
+        if (!loadStarted) {
+            loadStarted = true;
+            loadThread = std::thread(loadGameData, std::string(appFilesPath));
+        }
+        uiApplied = false;
         const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
         const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
         char startupSummary[256];
@@ -321,7 +346,6 @@ static void handleCmd(android_app* app, int32_t cmd) {
                       ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
                       device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
         ets1::appendGameLog(storagePaths, startupSummary);
-        ets1::setStartupProgress(1.0f, true);
         LOGI("Preset=%s scale=%d%% RAM=%dMB GPU=%s GL=%s",
              ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
              device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
@@ -351,12 +375,12 @@ void android_main(android_app* app) {
                 ets1::destroyGlTexture(diagnosticTexture);
                 diagnosticTexture = 0;
             }
+            if (loadThread.joinable()) loadThread.join();
             gameArchive.close();
             destroyEgl();
             return;
         }
         if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
-            static int appliedVsync = -1;
             const int requestedVsync = graphicsSettings.vsync ? 1 : 0;
             if (requestedVsync != appliedVsync) {
                 if (eglSwapInterval(display, requestedVsync) == EGL_TRUE) {
@@ -366,6 +390,7 @@ void android_main(android_app* app) {
                     LOGE("Could not apply VSync setting (requested=%d)", requestedVsync);
                 }
             }
+            pollLoading();
             ets1::drawFrame(graphicsSettings);
             if (ets1::consumeQuitRequest()) {
                 ANativeActivity_finish(app->activity);
@@ -373,6 +398,7 @@ void android_main(android_app* app) {
             }
             if (eglSwapBuffers(display, surface) != EGL_TRUE) {
                 LOGE("eglSwapBuffers failed");
+                ets1::shutdownRenderer();
                 destroyEgl();
             }
         }

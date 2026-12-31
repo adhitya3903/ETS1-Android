@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
     <application
+        android:isGame="true"
+        android:appCategory="game"
         android:icon="@drawable/ets1_launcher"
         android:allowBackup="false"
         android:label="ETS1 Mobile Port"

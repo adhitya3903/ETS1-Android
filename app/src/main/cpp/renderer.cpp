@@ -41,14 +41,32 @@ auto launchTime = std::chrono::steady_clock::now();
 FrameStats frameStats;
 
 
+GLuint rectProgram=0;
+GLint rectPosition=-1, rectColor=-1;
+// kotak digambar sebagai quad, jadi alpha benar-benar transparan
 void rect(float x,float y,float w,float h,float r,float g,float b,float a=1.f) {
-    int left=(int)(x*sx), top=(int)(y*sy);
-    int right=(int)((x+w)*sx), bottom=(int)((y+h)*sy);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(left,screenH-bottom,std::max(1,right-left),std::max(1,bottom-top));
-    glClearColor(r,g,b,a);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glDisable(GL_SCISSOR_TEST);
+    if(!rectProgram)return;
+    const float x0=x/512.f-1.f, x1=(x+w)/512.f-1.f, y0=1.f-y/300.f, y1=1.f-(y+h)/300.f;
+    const GLfloat v[]={x0,y0, x1,y0, x0,y1, x1,y1};
+    glUseProgram(rectProgram);
+    glUniform4f(rectColor,r,g,b,a);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    glEnableVertexAttribArray((GLuint)rectPosition);
+    glVertexAttribPointer((GLuint)rectPosition,2,GL_FLOAT,GL_FALSE,0,v);
+    glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+    glDisableVertexAttribArray((GLuint)rectPosition);
+    glDisable(GL_BLEND);
+}
+void initRectProgram(){
+    const char* vs="attribute vec2 aPos; void main(){ gl_Position=vec4(aPos,0.0,1.0); }";
+    const char* fs="precision mediump float; uniform vec4 uColor; void main(){ gl_FragColor=uColor; }";
+    GLuint v=glCreateShader(GL_VERTEX_SHADER), f=glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(v,1,&vs,nullptr); glCompileShader(v); glShaderSource(f,1,&fs,nullptr); glCompileShader(f);
+    rectProgram=glCreateProgram(); glAttachShader(rectProgram,v); glAttachShader(rectProgram,f); glLinkProgram(rectProgram);
+    glDeleteShader(v); glDeleteShader(f);
+    GLint ok=GL_FALSE; glGetProgramiv(rectProgram,GL_LINK_STATUS,&ok);
+    if(ok!=GL_TRUE){glDeleteProgram(rectProgram);rectProgram=0;return;}
+    rectPosition=glGetAttribLocation(rectProgram,"aPos"); rectColor=glGetUniformLocation(rectProgram,"uColor");
 }
 void glyph(char c,float x,float y,float scale,float r,float g,float b) {
     static const unsigned char font[36][7]={
@@ -143,7 +161,10 @@ bool initRenderer(AAssetManager* assetManager){
  if(vok==GL_TRUE && fok==GL_TRUE){ previewProgram=glCreateProgram(); glAttachShader(previewProgram,v); glAttachShader(previewProgram,f); glLinkProgram(previewProgram); GLint ok=GL_FALSE; glGetProgramiv(previewProgram,GL_LINK_STATUS,&ok); if(ok!=GL_TRUE){glDeleteProgram(previewProgram);previewProgram=0;} }
  glDeleteShader(v); glDeleteShader(f);
  if(previewProgram){previewPosition=glGetAttribLocation(previewProgram,"aPos");previewUv=glGetAttribLocation(previewProgram,"aUv");previewSampler=glGetUniformLocation(previewProgram,"uTex");}
- launchTime = std::chrono::steady_clock::now();
+ // splash hanya sekali; setelah minimize langsung kembali ke menu
+ static bool splashStarted=false;
+ if(!splashStarted){launchTime=std::chrono::steady_clock::now();splashStarted=true;}
+ initRectProgram();
  glClearColor(.12f,.15f,.17f,1); initTextRenderer(assetManager);
  hachirokuSplashTexture=loadImageAssetTexture(assetManager,"hachiroku_splash.png.b64");
  if(!hachirokuSplashTexture) __android_log_print(ANDROID_LOG_ERROR,"ETS1Splash","Hachiroku splash texture unavailable; using fallback");
@@ -161,6 +182,27 @@ void drawTexturePreviewAt(float x,float y,float w,float h){
  glDrawArrays(GL_TRIANGLE_STRIP,0,4); glDisableVertexAttribArray((GLuint)previewPosition); glDisableVertexAttribArray((GLuint)previewUv); glBindTexture(GL_TEXTURE_2D,0); glUseProgram(0);
 }
 void resizeRenderer(int width,int height){screenW=width;screenH=height;glViewport(0,0,width,height);sx=width/1024.f;sy=height/600.f;}
+GLuint logoTexture=0; int logoW=0, logoH=0;
+void setLogoFile(const char* path){
+    if(logoTexture){glDeleteTextures(1,&logoTexture);logoTexture=0;}
+    logoTexture=loadImageFileTexture(path,&logoW,&logoH);
+}
+// gambar logo pas di dalam kotak, rasio tetap
+bool drawLogo(float cx,float top,float maxW,float maxH){
+    if(!logoTexture||!previewProgram)return false;
+    const float k=std::min(maxW/logoW,maxH/logoH), w=logoW*k, h=logoH*k;
+    const float x0=(cx-w/2)/512.f-1.f, x1=(cx+w/2)/512.f-1.f, y0=1.f-top/300.f, y1=1.f-(top+h)/300.f;
+    const GLfloat v[]={x0,y1,0,1, x1,y1,1,1, x0,y0,0,0, x1,y0,1,0};
+    glUseProgram(previewProgram); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,logoTexture); glUniform1i(previewSampler,0);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    glEnableVertexAttribArray((GLuint)previewPosition); glEnableVertexAttribArray((GLuint)previewUv);
+    glVertexAttribPointer((GLuint)previewPosition,2,GL_FLOAT,GL_FALSE,16,v);
+    glVertexAttribPointer((GLuint)previewUv,2,GL_FLOAT,GL_FALSE,16,v+2);
+    glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+    glDisableVertexAttribArray((GLuint)previewPosition); glDisableVertexAttribArray((GLuint)previewUv);
+    glDisable(GL_BLEND); glBindTexture(GL_TEXTURE_2D,0);
+    return true;
+}
 void drawFrame(const GraphicsSettings& s) {
     const auto frameNow = std::chrono::steady_clock::now();
     frameStats.frame(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(frameNow.time_since_epoch()).count()));
@@ -184,23 +226,23 @@ void drawFrame(const GraphicsSettings& s) {
         }
         return;
     }
-    if (elapsed < 6.4f) {
-        const float loadingTime = elapsed - 2.8f;
+    if (!startupFinished || elapsed < 4.3f) {
         const float progress = std::max(0.0f, std::min(1.0f, startupProgress));
-        const int dots = (static_cast<int>(loadingTime * 2.0f) % 3) + 1;
+        const int dots = static_cast<int>(elapsed * 2.5f) % 3 + 1;
         glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
-        label("EURO TRUCK",374,194,3.0f,1.0f,.61f,.02f);
-        label("SIMULATOR",438,250,2.5f,.70f,.05f,.08f);
-        label("LOADING",454,340,1.8f,.35f,.35f,.35f);
-        if (dots >= 1) label(".",535,340,1.8f,.35f,.35f,.35f);
-        if (dots >= 2) label(".",547,340,1.8f,.35f,.35f,.35f);
-        if (dots >= 3) label(".",559,340,1.8f,.35f,.35f,.35f);
-        rect(388,395,248,4,.80f,.80f,.80f);
-        rect(388,395,248*progress,4,.95f,.62f,.02f);
-        rect(388,395,4,30,.95f,.62f,.02f);
-        rect(632,395,4,30,.95f,.62f,.02f);
-        rect(388,421,248,4,.80f,.80f,.80f);
-        drawPerformanceHud();
+        if (!drawLogo(512,115,290,225)) {
+            labelC("EURO TRUCK",512,200,3.4f,1.f,.62f,0.f);
+            rect(437,262,150,36,.72f,.08f,.08f);
+            labelC("SIMULATOR",512,270,1.8f);
+        }
+        rect(409,353,12,2,1.f,.64f,0.f); rect(409,353,2,26,1.f,.64f,0.f); rect(409,377,12,2,1.f,.64f,0.f);
+        rect(602,353,12,2,1.f,.64f,0.f); rect(612,353,2,26,1.f,.64f,0.f); rect(602,377,12,2,1.f,.64f,0.f);
+        rect(425,353,173,2,.78f,.78f,.78f); rect(425,377,173,2,.78f,.78f,.78f);
+        const std::string loading = "Loading " + std::string(dots,'.');
+        const float left = 512.f - (textRendererReady()?textWidth("Loading ...",1.8f*1.22f):120.f)/2;
+        label(loading.c_str(),left,355,1.8f,.30f,.30f,.30f);
+        rect(388,411,248,15,1.f,.86f,.62f);
+        rect(388,411,248*progress,15,1.f,.64f,0.f);
         return;
     }
     glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
@@ -355,7 +397,7 @@ void drawFrame(const GraphicsSettings& s) {
     drawPerformanceHud();
 }
 void handleTouch(float x,float y,int action,GraphicsSettings& s){
-    if(action!=1)return;
+    if(action!=1||!startupFinished)return;
     const float ux=x/sx, uy=y/sy;
     if(lobbyPage==0){
       if(ux>=800&&uy>=20&&uy<=75){lobbyPage=6;browserPage=0;return;}
@@ -479,5 +521,5 @@ void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCata
     else if (browserPage >= pageCount) browserPage = pageCount - 1;
 }
 bool consumeQuitRequest(){const bool requested=quitRequested;quitRequested=false;return requested;}
-void shutdownRenderer(){shutdownTextRenderer();if(hachirokuSplashTexture){glDeleteTextures(1,&hachirokuSplashTexture);hachirokuSplashTexture=0;}if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
+void shutdownRenderer(){if(logoTexture){glDeleteTextures(1,&logoTexture);logoTexture=0;}if(rectProgram){glDeleteProgram(rectProgram);rectProgram=0;}shutdownTextRenderer();if(hachirokuSplashTexture){glDeleteTextures(1,&hachirokuSplashTexture);hachirokuSplashTexture=0;}if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
 }

@@ -37,6 +37,21 @@ bool decodeBase64(const std::string& input, std::vector<uint8_t>& output) {
 }
 } // namespace
 
+GLuint loadImageFileTexture(const char* path, int* width, int* height) {
+    int w=0,h=0,n=0;
+    if(!stbi_info(path,&w,&h,&n)||w<=0||h<=0||w>2048||h>2048)return 0;
+    stbi_uc* px=stbi_load(path,&w,&h,&n,4);
+    if(!px)return 0;
+    GLuint t=0; glGenTextures(1,&t); glBindTexture(GL_TEXTURE_2D,t);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
+    stbi_image_free(px); glBindTexture(GL_TEXTURE_2D,0);
+    *width=w; *height=h; return t;
+}
+
 GLuint loadImageAssetTexture(AAssetManager* manager, const char* assetName) {
     if (!manager || !assetName) return 0;
     AAsset* asset = AAssetManager_open(manager, assetName, AASSET_MODE_BUFFER);
