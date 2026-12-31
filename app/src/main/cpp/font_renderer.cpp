@@ -85,14 +85,14 @@ void drawText(const char* text,float x,float y,float scale,float r,float g,float
   stbtt_GetPackedQuad(chars,kAtlasW,kAtlasH,c-kFirst,&penX,&yy,&q,1);
   const float x0=x+q.x0*fontScale, x1=x+q.x1*fontScale;
   const float y0=y+7.0f*scale+q.y0*fontScale, y1=y+7.0f*scale+q.y1*fontScale;
-  const GLfloat glyph[]={x0,y1,q.s0,q.t1,x1,y1,q.s1,q.t1,x0,y0,q.s0,q.t0,x1,y0,q.s1,q.t0};
-  vertices.insert(vertices.end(),glyph,glyph+16);
+  const GLfloat glyph[]={x0,y1,q.s0,q.t1,x1,y1,q.s1,q.t1,x0,y0,q.s0,q.t0,x0,y0,q.s0,q.t0,x1,y1,q.s1,q.t1,x1,y0,q.s1,q.t0};
+  vertices.insert(vertices.end(),glyph,glyph+24);
  }
  glEnableVertexAttribArray((GLuint)posLoc);glEnableVertexAttribArray((GLuint)uvLoc);
  if(!vertices.empty()){
   glVertexAttribPointer((GLuint)posLoc,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vertices.data());
   glVertexAttribPointer((GLuint)uvLoc,2,GL_FLOAT,GL_FALSE,4*sizeof(GLfloat),vertices.data()+2);
-  glDrawArrays(GL_TRIANGLE_STRIP,0,(GLsizei)(vertices.size()/4));
+  glDrawArrays(GL_TRIANGLES,0,(GLsizei)(vertices.size()/4));
  }
  glDisableVertexAttribArray((GLuint)posLoc);glDisableVertexAttribArray((GLuint)uvLoc);
  glDisable(GL_BLEND);glBindTexture(GL_TEXTURE_2D,0);glUseProgram(0);
