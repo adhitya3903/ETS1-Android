@@ -136,7 +136,7 @@ void drawFrame(const GraphicsSettings& s) {
     frameStats.frame(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(frameNow.time_since_epoch()).count()));
     const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - launchTime).count();
     // Phase 1: Hachiroku port splash. Phase 2: ETS1-style loading screen.
-    if (!startupFinished) {
+    if (elapsed < 2.8f) {
         glClearColor(.025f,.045f,.065f,1); glClear(GL_COLOR_BUFFER_BIT);
         if (hachirokuSplashTexture && previewProgram && previewPosition>=0 && previewUv>=0 && previewSampler>=0) {
             const GLfloat vertices[]={-1.f,-1.f,0.f,1.f, 1.f,-1.f,1.f,1.f, -1.f,1.f,0.f,0.f, 1.f,1.f,1.f,0.f};
@@ -154,9 +154,9 @@ void drawFrame(const GraphicsSettings& s) {
         }
         return;
     }
-    if (!startupFinished) {
+    if (elapsed < 6.4f) {
+        const float loadingTime = elapsed - 2.8f;
         const float progress = std::max(0.0f, std::min(1.0f, startupProgress));
-        const float loadingTime = progress * 3.6f;
         const int dots = (static_cast<int>(loadingTime * 2.0f) % 3) + 1;
         glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
         label("EURO TRUCK",374,194,3.0f,1.0f,.61f,.02f);
