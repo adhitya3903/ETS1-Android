@@ -20,6 +20,18 @@ bool seekTo(FILE* f, uint32_t offset) {
 void setError(std::string* error, const char* message) {
     if (error) *error = message;
 }
+std::string normalizedPath(const std::string& path) {
+    std::string result;
+    result.reserve(path.size());
+    for (unsigned char ch : path) {
+        if (ch == '\\\\') result.push_back('/');
+        else result.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    while (!result.empty() && result.front() == '/') result.erase(result.begin());
+    while (result.find("//") != std::string::npos)
+        result.erase(result.find("//"), 1);
+    return result;
+}
 }
 
 ScsArchive::~ScsArchive() { close(); }
@@ -29,6 +41,7 @@ void ScsArchive::close() {
     file_ = nullptr;
     entries_.clear();
     lookup_.clear();
+    normalizedLookup_.clear();
 }
 
 bool ScsArchive::open(const std::string& path, std::string* error) {
@@ -78,6 +91,7 @@ bool ScsArchive::open(const std::string& path, std::string* error) {
     std::vector<Entry> parsed;
     parsed.reserve(entryCount);
     std::unordered_map<std::string, size_t> index;
+    std::unordered_map<std::string, size_t> normalizedIndex;
     for (uint16_t i = 0; i < entryCount; ++i) {
         uint8_t header[46];
         if (std::fread(header, 1, sizeof(header), candidate) != sizeof(header) ||
@@ -101,19 +115,24 @@ bool ScsArchive::open(const std::string& path, std::string* error) {
             std::fclose(candidate); setError(error, "Truncated ZIP directory entry"); return false;
         }
         Entry entry{name, uncompressed, compressed, localOffset, method};
-        index[name] = parsed.size();
+        const size_t entryIndex = parsed.size();
+        index[name] = entryIndex;
+        normalizedIndex.emplace(normalizedPath(name), entryIndex);
         parsed.push_back(std::move(entry));
     }
 
     file_ = candidate;
     entries_ = std::move(parsed);
     lookup_ = std::move(index);
+    normalizedLookup_ = std::move(normalizedIndex);
     return true;
 }
 
 const ScsArchive::Entry* ScsArchive::find(const std::string& path) const {
     auto it = lookup_.find(path);
-    return it == lookup_.end() ? nullptr : &entries_[it->second];
+    if (it != lookup_.end()) return &entries_[it->second];
+    const auto normalized = normalizedLookup_.find(normalizedPath(path));
+    return normalized == normalizedLookup_.end() ? nullptr : &entries_[normalized->second];
 }
 
 bool ScsArchive::readFile(const std::string& path, std::vector<uint8_t>& output,
