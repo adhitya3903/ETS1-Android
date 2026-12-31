@@ -364,36 +364,57 @@ static void loadGameData(std::string filesPath) {
             pendingMusicExtension.clear();
             // Prefer the conventional main track, then discover other supported music
             // files under music directories because ETS1 packs vary in their basenames.
+            // Search the whole archive for playable music. Some ETS1 data packs
+            // place menu tracks outside the conventional sound/music directory.
             std::vector<std::pair<int, std::string>> musicCandidates;
+            size_t audioFilesSeen = 0;
             for (const auto& entry : gameArchive.entries()) {
                 const std::string path = normalizedAssetPath(entry.name);
                 const size_t dot = path.find_last_of('.');
                 if (dot == std::string::npos) continue;
                 const std::string ext = path.substr(dot);
                 if (ext != ".ogg" && ext != ".mp3" && ext != ".wav") continue;
-                if (path.find("/music/") == std::string::npos &&
-                    path.rfind("music/", 0) != 0 &&
-                    path.find("sound/music") == std::string::npos) continue;
+                ++audioFilesSeen;
                 const size_t slash = path.find_last_of('/');
                 const std::string base = path.substr(slash == std::string::npos ? 0 : slash + 1);
                 int rank = 100;
                 if (base == "main" + ext) rank = 0;
-                else if (base == "menu" + ext) rank = 10;
-                else if (base == "music" + ext) rank = 20;
+                else if (base == "menu" + ext) rank = 5;
+                else if (base == "music" + ext) rank = 10;
+                else if (path.find("music") != std::string::npos) rank = 20;
+                else if (path.find("sound") != std::string::npos) rank = 40;
+                else rank = 80;
                 musicCandidates.emplace_back(rank, entry.name);
             }
             std::stable_sort(musicCandidates.begin(), musicCandidates.end(),
                 [](const auto& a, const auto& b) { return a.first < b.first; });
-            for (const auto& candidate : musicCandidates) {
+            LOGI("Audio discovery: playable candidates=%zu", musicCandidates.size());
+            ets1::appendGameLog(storagePaths, "Audio discovery candidates: " +
+                std::to_string(musicCandidates.size()) + " (all audio files=" +
+                std::to_string(audioFilesSeen) + ")");
+            for (size_t i = 0; i < musicCandidates.size(); ++i) {
+                const auto& candidate = musicCandidates[i];
                 std::string musicError;
-                if (gameArchive.readFile(candidate.second, pendingMusicData, &musicError) &&
-                    !pendingMusicData.empty()) {
-                    const size_t dot = candidate.second.find_last_of('.');
-                    pendingMusicExtension = dot == std::string::npos ? "" : candidate.second.substr(dot);
-                    LOGI("Prefetched lobby music %s (%zu bytes)", candidate.second.c_str(), pendingMusicData.size());
-                    break;
+                std::vector<uint8_t> candidateBytes;
+                if (!gameArchive.readFile(candidate.second, candidateBytes, &musicError) ||
+                    candidateBytes.empty()) {
+                    LOGE("Audio candidate rejected: %s (%s)", candidate.second.c_str(),
+                         musicError.empty() ? "empty file" : musicError.c_str());
+                    continue;
                 }
-                LOGE("Could not read lobby music %s: %s", candidate.second.c_str(), musicError.c_str());
+                // Ignore tiny non-track sound effects when choosing fallback music.
+                if (candidateBytes.size() < 32u * 1024u && candidate.first >= 40) {
+                    LOGI("Audio candidate skipped as likely short effect: %s (%zu bytes)",
+                         candidate.second.c_str(), candidateBytes.size());
+                    continue;
+                }
+                pendingMusicData = std::move(candidateBytes);
+                const size_t dot = candidate.second.find_last_of('.');
+                pendingMusicExtension = dot == std::string::npos ? "" : candidate.second.substr(dot);
+                LOGI("Selected lobby music candidate: %s (%zu bytes)",
+                     candidate.second.c_str(), pendingMusicData.size());
+                ets1::appendGameLog(storagePaths, "Selected lobby music: " + candidate.second);
+                break;
             }
             musicDataReady.store(true,std::memory_order_release);
             loadProgress = 0.6f;
@@ -424,17 +445,29 @@ static void loadGameData(std::string filesPath) {
                  assetCatalog.audio, assetCatalog.other);
             // Decode one static Prism truck mesh for the lobby showroom.
             std::vector<std::string> truckModels;
+            std::vector<std::string> fallbackModels;
             for (const auto& entry : gameArchive.entries()) {
-                std::string name = entry.name;
-                std::transform(name.begin(), name.end(), name.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                const size_t dot = name.find_last_of('.');
-                if (dot == std::string::npos || name.substr(dot) != ".pmg") continue;
                 const std::string normalizedName = normalizedAssetPath(entry.name);
+                const size_t dot = normalizedName.find_last_of('.');
+                if (dot == std::string::npos || normalizedName.substr(dot) != ".pmg") continue;
+                fallbackModels.push_back(entry.name);
                 if (normalizedName.find("vehicle/truck/") != std::string::npos ||
-                    normalizedName.rfind("vehicle/truck", 0) == 0)
+                    normalizedName.rfind("vehicle/truck", 0) == 0 ||
+                    normalizedName.find("/truck/") != std::string::npos ||
+                    normalizedName.find("truck") != std::string::npos)
                     truckModels.push_back(entry.name);
             }
+            // If the archive uses an unexpected directory layout, still probe its
+            // remaining PMG files rather than silently showing an empty showroom.
+            for (const auto& candidate : fallbackModels) {
+                if (std::find(truckModels.begin(), truckModels.end(), candidate) == truckModels.end())
+                    truckModels.push_back(candidate);
+            }
+            LOGI("Showroom discovery: PMG candidates=%zu (archive total=%zu)",
+                 truckModels.size(), fallbackModels.size());
+            ets1::appendGameLog(storagePaths, "Showroom PMG candidates: " +
+                std::to_string(truckModels.size()) + " (archive total=" +
+                std::to_string(fallbackModels.size()) + ")");
             // Prefer a PMG that has a real same-stem PMD and nearby material
             // companions. A decodable but unrelated wheel/interior mesh must not
             // win merely because its filename sorts first.
@@ -476,7 +509,7 @@ static void loadGameData(std::string filesPath) {
             std::string lobbyModelPath;
             std::string lobbyModelFailure = truckModels.empty()
                 ? "NO TRUCK PMG FOUND IN BASE.SCS" : "NO COMPATIBLE STATIC PMG FORMAT";
-            for (size_t i=0;i<std::min<size_t>(truckModels.size(),64);++i) {
+            for (size_t i=0;i<std::min<size_t>(truckModels.size(),256);++i) {
                 std::string modelError;
                 if (ets1::loadPmgStaticMesh(gameArchive,truckModels[i],pendingLobbyMesh,&modelError)) {
                     hasLobbyMesh=true;
@@ -488,6 +521,7 @@ static void loadGameData(std::string filesPath) {
                     break;
                 }
                 LOGI("Lobby PMG skipped %s: %s",truckModels[i].c_str(),modelError.c_str());
+                if (i < 32) ets1::appendGameLog(storagePaths, "PMG rejected: " + truckModels[i] + " (" + modelError + ")");
             }
             // Inventory companions beside the selected truck model. This does not guess
             // binary PMD/MAT layouts; it records real archive paths for the next parser stage.
