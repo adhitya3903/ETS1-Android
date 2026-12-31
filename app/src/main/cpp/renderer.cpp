@@ -299,7 +299,8 @@ bool initRenderer(AAssetManager* assetManager){
  // splash hanya sekali; setelah minimize langsung kembali ke menu
  static bool splashStarted=false;
  if(!splashStarted){launchTime=std::chrono::steady_clock::now();splashStarted=true;}
- initRectProgram();\n initLobbyModelProgram();
+ initRectProgram();
+ initLobbyModelProgram();
  glClearColor(.12f,.15f,.17f,1); initTextRenderer(assetManager);
  hachirokuSplashTexture=loadImageAssetTexture(assetManager,"hachiroku_splash.png.b64");
  if(!hachirokuSplashTexture) __android_log_print(ANDROID_LOG_ERROR,"ETS1Splash","Hachiroku splash texture unavailable; using fallback");
