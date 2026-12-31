@@ -18,6 +18,7 @@
 #include "scs_asset_catalog.h"
 #include "storage_paths.h"
 #include "session_controller.h"
+#include "profile_store.h"
 #include "gl_texture.h"
 #include <algorithm>
 #include <chrono>
@@ -137,6 +138,32 @@ static int32_t handleInput(android_app*, AInputEvent* event) {
             }
         }
         refreshSaveSlots();
+    }
+    if (ets1::consumeNewProfileRequest()) {
+        // Port-owned starter profile; proprietary ETS1 .sii decoding remains separate.
+        ets1::ProfileStore profiles(storagePaths.root + "/profiles");
+        const auto existing = profiles.list();
+        const std::string profileName = "Driver " + std::to_string(existing.size() + 1);
+        ets1::DriverProfile created;
+        std::string profileError;
+        if (profiles.create(profileName, created, &profileError) &&
+            profiles.select(created.id, &profileError)) {
+            ets1::CareerState starter;
+            starter.money = 10000;
+            starter.experience = 0;
+            starter.truckId = 0;
+            starter.currentCity = "London";
+            if (profiles.saveCareer(created.id, starter, &profileError)) {
+                LOGI("Created and selected Android career profile: %s", created.displayName.c_str());
+                ets1::appendGameLog(storagePaths, "Created Android career profile: " + created.displayName);
+            } else {
+                LOGE("Profile created but starter career save failed: %s", profileError.c_str());
+                ets1::appendGameLog(storagePaths, "WARNING: starter career save failed: " + profileError);
+            }
+        } else {
+            LOGE("Could not create Android career profile: %s", profileError.c_str());
+            ets1::appendGameLog(storagePaths, "ERROR: profile creation failed: " + profileError);
+        }
     }
     if (ets1::consumeLoadSaveRequest()) {
         LOGI("Load requested, but ETS1 save parser/game-state restore is not implemented yet");
