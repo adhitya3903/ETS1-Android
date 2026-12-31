@@ -1,11 +1,12 @@
 #pragma once
 #include "graphics_settings.h"
+#include <android/asset_manager.h>
 #include "scs_asset_catalog.h"
 #include <string>
 #include <vector>
 
 namespace ets1 {
-bool initRenderer();
+bool initRenderer(AAssetManager* assetManager);
 void resizeRenderer(int width, int height);
 void drawFrame(const GraphicsSettings& settings);
 void handleTouch(float x, float y, int action, GraphicsSettings& settings);
