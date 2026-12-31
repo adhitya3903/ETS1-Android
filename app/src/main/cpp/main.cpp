@@ -193,7 +193,7 @@ static void destroyEgl() {
 static std::thread loadThread;
 static std::atomic<bool> loadDone{false};
 static std::atomic<float> loadProgress{0.1f};
-static bool loadStarted = false, uiApplied = false, hasTexture = false, musicStarted = false;
+static bool loadStarted = false, uiApplied = false, hasTexture = false, musicStarted = false, musicAttempted = false;
 static std::vector<std::string> pendingEntries;
 static ets1::DecodedTexture pendingTexture;
 
@@ -294,7 +294,8 @@ static void pollLoading() {
     if (!loadDone) { ets1::setStartupProgress(loadProgress, false); return; }
     if (loadThread.joinable()) loadThread.join();
     ets1::setAssetBrowserData(pendingEntries, assetCatalog);
-    if (!musicStarted && gameArchive.isOpen()) {
+    if (!musicAttempted && gameArchive.isOpen()) {
+        musicAttempted = true;
         std::string musicEntry;
         for (const auto& entry : gameArchive.entries()) {
             std::string name = entry.name;
@@ -434,6 +435,7 @@ void android_main(android_app* app) {
             if (loadThread.joinable()) loadThread.join();
             ets1::stopMusic();
             musicStarted = false;
+            musicAttempted = false;
             gameArchive.close();
             destroyEgl();
             // matikan proses saat Exit supaya tidak ada state lama yang tersisa
