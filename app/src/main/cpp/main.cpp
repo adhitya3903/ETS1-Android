@@ -345,8 +345,12 @@ static std::vector<PendingLobbyTexture> pendingLobbyTextures;
 static std::vector<GLuint> lobbyTextures;
 static ets1::DecodedTexture pendingTexture;
 static ets1::StaticMesh pendingLobbyMesh;
-static std::vector<uint8_t> pendingMusicData;
-static std::string pendingMusicExtension;
+struct PendingMusicCandidate {
+    std::string path;
+    std::string extension;
+    std::vector<uint8_t> bytes;
+};
+static std::vector<PendingMusicCandidate> pendingMusicCandidates;
 static std::atomic<bool> musicDataReady{false};
 static bool hasLobbyMesh = false;
 
@@ -360,8 +364,7 @@ static void loadGameData(std::string filesPath) {
         if (gameArchive.open(archivePath, &archiveError)) {
             // Prefetch the lobby track immediately after mounting the archive so it can
             // start while the loading screen is still visible.
-            pendingMusicData.clear();
-            pendingMusicExtension.clear();
+            pendingMusicCandidates.clear();
             // Prefer the conventional main track, then discover other supported music
             // files under music directories because ETS1 packs vary in their basenames.
             // Search the whole archive for playable music. Some ETS1 data packs
@@ -408,13 +411,24 @@ static void loadGameData(std::string filesPath) {
                          candidate.second.c_str(), candidateBytes.size());
                     continue;
                 }
-                pendingMusicData = std::move(candidateBytes);
+                constexpr size_t kMaxMusicCandidates = 8;
+                constexpr size_t kMaxMusicBytes = 96u * 1024u * 1024u;
+                size_t stagedBytes = 0;
+                for (const auto& staged : pendingMusicCandidates) stagedBytes += staged.bytes.size();
+                if (pendingMusicCandidates.size() >= kMaxMusicCandidates ||
+                    candidateBytes.size() > kMaxMusicBytes - std::min(stagedBytes, kMaxMusicBytes)) {
+                    LOGI("Audio candidate staging limit reached; remaining candidates skipped");
+                    break;
+                }
+                PendingMusicCandidate staged;
+                staged.path = candidate.second;
                 const size_t dot = candidate.second.find_last_of('.');
-                pendingMusicExtension = dot == std::string::npos ? "" : candidate.second.substr(dot);
-                LOGI("Selected lobby music candidate: %s (%zu bytes)",
-                     candidate.second.c_str(), pendingMusicData.size());
-                ets1::appendGameLog(storagePaths, "Selected lobby music: " + candidate.second);
-                break;
+                staged.extension = dot == std::string::npos ? "" : candidate.second.substr(dot);
+                staged.bytes = std::move(candidateBytes);
+                LOGI("Staged lobby music candidate: %s (%zu bytes)",
+                     staged.path.c_str(), staged.bytes.size());
+                ets1::appendGameLog(storagePaths, "Staged lobby music candidate: " + staged.path);
+                pendingMusicCandidates.push_back(std::move(staged));
             }
             musicDataReady.store(true,std::memory_order_release);
             loadProgress = 0.6f;
@@ -727,26 +741,41 @@ static void pollLoading() {
         std::chrono::duration<float>(std::chrono::steady_clock::now()-appWindowStart).count() >= 2.8f;
     if (!musicAttempted && loadingScreenVisible && musicDataReady.load(std::memory_order_acquire)) {
         musicAttempted = true;
-        if (!pendingMusicData.empty()) {
+        if (!pendingMusicCandidates.empty()) {
             const std::string cacheDir = storagePaths.root + "/cache";
             mkdir(cacheDir.c_str(), 0700);
-            std::string audioError;
-            if (ets1::startMusicFromBytes(javaVm,pendingMusicData,pendingMusicExtension,
-                    cacheDir + "/ets1_lobby_music" + pendingMusicExtension,
-                    graphicsSettings.musicEnabled,
-                    graphicsSettings.musicVolume * graphicsSettings.masterVolume / 100,
-                    &audioError)) {
-                musicStarted = true;
-                LOGI("Lobby music started during loading: %s",pendingMusicExtension.c_str());
-                ets1::appendGameLog(storagePaths,"Lobby music started during loading screen");
-            } else {
-                LOGE("Lobby music decode/playback failed: %s",audioError.c_str());
-                ets1::appendGameLog(storagePaths,"WARNING: lobby music failed: "+audioError);
+            bool started = false;
+            std::string lastAudioError;
+            for (auto& candidate : pendingMusicCandidates) {
+                std::string audioError;
+                const std::string cacheFile = cacheDir + "/ets1_lobby_music" + candidate.extension;
+                LOGI("Trying lobby audio candidate: %s", candidate.path.c_str());
+                if (ets1::startMusicFromBytes(javaVm, candidate.bytes, candidate.extension,
+                        cacheFile, graphicsSettings.musicEnabled,
+                        graphicsSettings.musicVolume * graphicsSettings.masterVolume / 100,
+                        &audioError)) {
+                    musicStarted = true;
+                    started = true;
+                    LOGI("Lobby music playback started: %s", candidate.path.c_str());
+                    ets1::appendGameLog(storagePaths, "Lobby music playback started: " + candidate.path);
+                    break;
+                }
+                lastAudioError = audioError;
+                LOGE("Lobby audio candidate failed: %s (%s)",
+                     candidate.path.c_str(), audioError.c_str());
+                ets1::appendGameLog(storagePaths,
+                    "Audio candidate failed: " + candidate.path + " (" + audioError + ")");
             }
-            pendingMusicData.clear();
+            if (!started) {
+                LOGE("All %zu staged lobby audio candidates failed; last error: %s",
+                     pendingMusicCandidates.size(), lastAudioError.c_str());
+                ets1::appendGameLog(storagePaths,
+                    "AUDIO ERROR: all staged candidates failed: " + lastAudioError);
+            }
+            pendingMusicCandidates.clear();
         } else {
-            LOGE("No supported music file found under a music directory in base.scs");
-            ets1::appendGameLog(storagePaths, "AUDIO WARNING: no OGG/MP3/WAV music file found under music directory");
+            LOGE("No supported OGG/MP3/WAV audio candidates found in base.scs");
+            ets1::appendGameLog(storagePaths, "AUDIO ERROR: no OGG/MP3/WAV audio candidates found");
         }
     }
     if (!loadDone) { ets1::setStartupProgress(loadProgress, false); return; }
@@ -912,8 +941,7 @@ void android_main(android_app* app) {
             musicStarted = false;
             musicAttempted = false;
             musicDataReady.store(false,std::memory_order_release);
-            pendingMusicData.clear();
-            pendingMusicExtension.clear();
+            pendingMusicCandidates.clear();
             pendingLobbyTextures.clear();
             pendingLobbyMesh.clear();
             gameArchive.close();
