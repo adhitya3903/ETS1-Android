@@ -53,9 +53,7 @@ GLuint lobbyMaterialTexture=0;
 GLsizei lobbyIndexCount=0;
 float lobbyCenter[3]={0,0,0};
 float lobbyModelScale=1.f;
-float lobbyYaw=0.20f;
-bool showroomDragging=false;
-float showroomLastX=0.f;
+float lobbyYaw=0.20f; // updated from a gentle automatic showroom sway
 bool lobbyModelReady=false;
 GLint rectPosition=-1, rectColor=-1;
 // kotak digambar sebagai quad, jadi alpha benar-benar transparan
@@ -111,6 +109,9 @@ void drawLobbyModel(){
     float t[16],r[16],s[16],tr[16],model[16],view[16],viewTilt[16],proj[16],modelView[16],mvp[16];
     translate4(tr,-lobbyCenter[0],-lobbyCenter[1],-lobbyCenter[2]);
     scale4(s,lobbyModelScale);multiply4(t,s,tr);
+    const float elapsed=std::chrono::duration<float>(std::chrono::steady_clock::now()-launchTime).count();
+    // Showroom presentation: gently turn left/right around the front three-quarter view.
+    lobbyYaw=0.20f+0.48f*std::sin(elapsed*0.42f);
     rotateY4(r,lobbyYaw);multiply4(model,r,t);
     float camera[16];translate4(camera,0.f,-0.20f,-6.8f);
     rotateX4(viewTilt,-0.10f);multiply4(view,camera,viewTilt);
@@ -252,7 +253,7 @@ void drawLobby(int active){
         glClearColor(.075f,.095f,.12f,1.f);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         drawLobbyModel();
         rect(0,0,1024,475,.035f,.045f,.06f,.30f);
-        labelC("DRAG TO ROTATE TRUCK",512,455,0.85f,.94f,.78f,.52f);
+        labelC("TRUCK SHOWROOM",512,455,0.95f,.94f,.78f,.52f);
         rect(0,475,1024,125,.025f,.03f,.04f,.82f);
     } else {
         for(int i=0;i<24;i++){const float c=.99f-.0035f*i; rect(0,i*19.8f,1024,20,c,c,c);}
@@ -602,19 +603,8 @@ void drawFrame(const GraphicsSettings& s){
 void touchImpl(float x,float y,int action,GraphicsSettings& s){
     if (!startupFinished) return;
     const float ux=x/sx, uy=y/sy;
-    if (action == 0) {
-        showroomDragging = lobbyPage == 0 && uy < 475.f;
-        showroomLastX = ux;
-        return;
-    }
-    if (action == 2) {
-        if (showroomDragging && lobbyPage == 0)
-            lobbyYaw += (ux - showroomLastX) * 0.012f;
-        showroomLastX = ux;
-        return;
-    }
+    if (action == 0 || action == 2) return;
     if(action!=1)return;
-    showroomDragging = false;
     if(lobbyPage==0){
       if(ux>=800&&uy>=20&&uy<=75){lobbyPage=6;browserPage=0;return;}
       if(uy>=475&&uy<=555){
