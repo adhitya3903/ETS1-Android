@@ -1,6 +1,7 @@
 #include "scs_material.h"
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <unordered_set>
 namespace ets1 { namespace {
 void fail(std::string* e,const char* m){if(e)*e=m;}
@@ -72,6 +73,47 @@ bool parsePmdMaterialReferences(const std::vector<uint8_t>& b,PmdMaterialReferen
  };
  for(uint32_t i=0;i<lookCount;++i) parsed.lookNames.push_back(readToken(static_cast<size_t>(lookOffset)+i*8u));
  for(uint32_t i=0;i<variantCount;++i) parsed.variantNames.push_back(readToken(static_cast<size_t>(variantOffset)+i*8u));
+ // Part attribute links and definitions are parallel PMD v4 tables. Each
+ // definition's value offset is relative to one variant's fixed-size value row.
+ struct AttributeDef { std::string name; uint32_t type; uint32_t offset; };
+ std::vector<AttributeDef> definitions;
+ definitions.reserve(attribCount);
+ for(uint32_t i=0;i<attribCount;++i){
+  const size_t at=static_cast<size_t>(attribOffset)+static_cast<size_t>(i)*16u;
+  const int32_t type=i32le(b,at+8u),valueOffset=i32le(b,at+12u);
+  if(type<0||valueOffset<0||(variantCount&&static_cast<uint64_t>(valueOffset)+4u>attribValueStride)){
+   fail(error,"PMD attribute definition has an invalid type or value offset");return false;
+  }
+  definitions.push_back({readToken(at),static_cast<uint32_t>(type),static_cast<uint32_t>(valueOffset)});
+ }
+ std::vector<std::pair<uint32_t,uint32_t>> partLinks;
+ partLinks.reserve(partCount);
+ for(uint32_t i=0;i<partCount;++i){
+  const size_t at=static_cast<size_t>(partAttribOffset)+static_cast<size_t>(i)*8u;
+  const int32_t from=i32le(b,at),to=i32le(b,at+4u);
+  if(from<0||to<from||static_cast<uint32_t>(to)>attribCount){
+   fail(error,"PMD part attribute link range is invalid");return false;
+  }
+  partLinks.push_back({static_cast<uint32_t>(from),static_cast<uint32_t>(to)});
+ }
+ parsed.variants.resize(variantCount);
+ for(uint32_t variant=0;variant<variantCount;++variant){
+  auto& decoded=parsed.variants[variant];decoded.name=parsed.variantNames[variant];
+  decoded.parts.resize(partCount);
+  for(uint32_t part=0;part<partCount;++part){
+   auto& decodedPart=decoded.parts[part];
+   for(uint32_t attribute=partLinks[part].first;attribute<partLinks[part].second;++attribute){
+    const auto& def=definitions[attribute];
+    const size_t valueAt=static_cast<size_t>(attribValueOffset)+
+      static_cast<size_t>(variant)*attribValueStride+def.offset;
+    const uint32_t bits=u32le(b,valueAt);
+    PmdPartAttribute value;value.name=def.name;value.type=def.type;value.valueBits=bits;
+    value.intValue=static_cast<int32_t>(bits);std::memcpy(&value.floatValue,&bits,sizeof(bits));
+    if(value.name=="visible"&&value.type==0u)decodedPart.visible=(value.intValue!=0);
+    decodedPart.attributes.push_back(std::move(value));
+   }
+  }
+ }
  parsed.materialsByLook.resize(lookCount);
  std::unordered_set<std::string> allSeen;
  const uint64_t materialPoolEnd=static_cast<uint64_t>(materialDataOffset)+materialBlockSize;
