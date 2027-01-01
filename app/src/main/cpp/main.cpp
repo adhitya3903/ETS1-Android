@@ -390,12 +390,25 @@ static void loadGameData(std::string filesPath) {
                     path.rfind("music/", 0) == 0;
                 const bool namedMenuTrack = base == "main" + ext ||
                     base == "menu" + ext || base == "music" + ext;
-                if (!inMusicDirectory && !namedMenuTrack) continue;
-                int rank = 30;
+                // Some ETS1 revisions store the menu soundtrack outside a
+                // directory literally named "music". As a conservative fallback,
+                // admit substantial audio files unless their path clearly identifies
+                // a vehicle/traffic sound effect.
+                const bool likelyEffect =
+                    path.find("/engine/") != std::string::npos ||
+                    path.find("/horn/") != std::string::npos ||
+                    path.find("/traffic/") != std::string::npos ||
+                    path.find("/vehicle/") != std::string::npos ||
+                    path.find("/truck/") != std::string::npos ||
+                    path.find("/gearbox/") != std::string::npos ||
+                    path.find("/brake/") != std::string::npos;
+                const bool largeFallback = entry.size >= 512u * 1024u && !likelyEffect;
+                if (!inMusicDirectory && !namedMenuTrack && !largeFallback) continue;
+                int rank = 40;
                 if (base == "main" + ext) rank = 0;
                 else if (base == "menu" + ext) rank = 5;
                 else if (base == "music" + ext) rank = 10;
-                else rank = 20;
+                else if (inMusicDirectory) rank = 20;
                 musicCandidates.emplace_back(rank, entry.name);
             }
             std::stable_sort(musicCandidates.begin(), musicCandidates.end(),
