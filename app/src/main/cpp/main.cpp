@@ -950,6 +950,11 @@ static void loadGameData(std::string filesPath) {
                     const size_t d = path.find_last_of('.');
                     return normalizedAssetPath(d == std::string::npos ? path : path.substr(0, d));
                 };
+                auto resolveAssetPath = [](const std::string& ownerPath,const std::string& referencePath) {
+                    if(referencePath.empty()||referencePath[0]=='/'||referencePath[0]=='\\')return referencePath;
+                    const size_t slash=ownerPath.find_last_of("/\\");
+                    return slash==std::string::npos?referencePath:ownerPath.substr(0,slash+1)+referencePath;
+                };
                 for (const auto& componentModel : showroomComponentModels) {
                     const std::string wantedStem = pathStem(componentModel.path);
                     for (const auto& entry : gameArchive.entries()) {
@@ -1037,7 +1042,8 @@ static void loadGameData(std::string filesPath) {
                          materialIndex < defaultLookMaterials.size() &&
                          pendingLobbyTextures.size() < kMaxShowroomMaterials;
                          ++materialIndex) {
-                        const std::string& matPath = defaultLookMaterials[materialIndex];
+                        const std::string& matReference = defaultLookMaterials[materialIndex];
+                        const std::string matPath = resolveAssetPath(pmdPath,matReference);
                         std::vector<uint8_t> matBytes;
                         std::vector<std::string> tobjPaths;
                         if (!gameArchive.readFile(matPath, matBytes, &resolveError) ||
@@ -1046,14 +1052,16 @@ static void loadGameData(std::string filesPath) {
                             continue;
                         }
                         bool materialResolved = false;
-                        for (const auto& tobjPath : tobjPaths) {
+                        for (const auto& tobjReference : tobjPaths) {
+                            const std::string tobjPath = resolveAssetPath(matPath,tobjReference);
                             std::vector<uint8_t> tobjBytes;
-                            std::string ddsPath;
+                            std::string ddsReference;
                             if (!gameArchive.readFile(tobjPath, tobjBytes, &resolveError) ||
-                                !ets1::parseTobjTexturePath(tobjBytes, ddsPath, &resolveError)) {
+                                !ets1::parseTobjTexturePath(tobjBytes, ddsReference, &resolveError)) {
                                 LOGI("Showroom TOBJ unresolved %s: %s", tobjPath.c_str(), resolveError.c_str());
                                 continue;
                             }
+                            const std::string ddsPath = resolveAssetPath(tobjPath,ddsReference);
                             ets1::DecodedTexture decoded;
                             if (!ets1::loadDdsRgba8(gameArchive, ddsPath, decoded, &resolveError)) {
                                 LOGI("Showroom DDS unresolved %s: %s", ddsPath.c_str(), resolveError.c_str());
