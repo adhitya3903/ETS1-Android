@@ -715,6 +715,45 @@ static void loadGameData(std::string filesPath) {
                 std::unordered_set<std::string> mergedPaths;
                 for (const auto& item : showroomComponentModels)
                     mergedPaths.insert(normalizedAssetPath(item.first));
+                size_t wheelAnchorCount=0;
+                for(const auto& locator:pendingLobbyMesh.locators){
+                    if(locator.name.rfind("wheel_f_",0)==0||locator.name.rfind("wheel_r_",0)==0){
+                        ++wheelAnchorCount;
+                        LOGI("Showroom wheel locator: %s pos=(%.3f,%.3f,%.3f) quat(wxyz)=(%.3f,%.3f,%.3f,%.3f)",
+                             locator.name.c_str(),locator.position[0],locator.position[1],locator.position[2],
+                             locator.rotation[0],locator.rotation[1],locator.rotation[2],locator.rotation[3]);
+                        ets1::appendGameLog(storagePaths,"Wheel locator: "+locator.name+
+                            " pos=("+std::to_string(locator.position[0])+","+std::to_string(locator.position[1])+","+std::to_string(locator.position[2])+")");
+                    }
+                }
+                LOGI("Showroom wheel anchors decoded: %zu",wheelAnchorCount);
+                auto addDetachedWheel=[&](ets1::StaticMesh instance,const std::string& assetName)->bool{
+                    if(pendingLobbyWheelMeshes.size()>=16u){LOGI("Showroom detached wheel instance limit reached");return false;}
+                    size_t detachedBytes=0;
+                    for(const auto& previous:pendingLobbyWheelMeshes)
+                        detachedBytes+=previous.positions.size()*sizeof(float)+previous.normals.size()*sizeof(float)+
+                            previous.texcoords.size()*sizeof(float)+previous.indices.size()*sizeof(uint16_t);
+                    const size_t bytes=instance.positions.size()*sizeof(float)+instance.normals.size()*sizeof(float)+
+                        instance.texcoords.size()*sizeof(float)+instance.indices.size()*sizeof(uint16_t);
+                    if(detachedBytes>=runtimeDetachedMeshBudgetBytes||bytes>runtimeDetachedMeshBudgetBytes-detachedBytes){
+                        LOGI("Showroom detached mesh memory budget reached; skipping %s (%zu bytes)",assetName.c_str(),bytes);
+                        return false;
+                    }
+                    uint32_t pieceBase=0;
+                    for(const auto& section:pendingLobbyMesh.sections)pieceBase=std::max(pieceBase,section.pieceIndex+1);
+                    for(const auto& previous:pendingLobbyWheelMeshes)for(const auto& section:previous.sections)
+                        pieceBase=std::max(pieceBase,section.pieceIndex+1);
+                    for(auto& section:instance.sections)section.pieceIndex+=pieceBase;
+                    const size_t vertices=instance.positions.size()/3u,indices=instance.indices.size();
+                    pendingLobbyWheelMeshes.push_back(std::move(instance));
+                    showroomComponentModels.push_back({assetName,pieceBase});
+                    ++mergedComponents;
+                    LOGI("Showroom detached wheel instance: %s vertices=%zu indices=%zu pieceBase=%u",
+                         assetName.c_str(),vertices,indices,pieceBase);
+                    ets1::appendGameLog(storagePaths,"Showroom detached wheel instance: "+assetName+
+                        " pieceBase="+std::to_string(pieceBase));
+                    return true;
+                };
                 // Keep body-space bounds for diagnostics. A standalone wheel PMG can
                 // contain valid triangles yet still require a PMD node transform before
                 // it belongs on the truck; logging both spaces makes that mismatch visible.
@@ -777,42 +816,38 @@ static void loadGameData(std::string filesPath) {
                     ets1::appendGameLog(storagePaths, "Wheel PMG bounds: " + entry.name +
                         " min=(" + std::to_string(wheelMin[0]) + "," + std::to_string(wheelMin[1]) + "," + std::to_string(wheelMin[2]) +
                         ") max=(" + std::to_string(wheelMax[0]) + "," + std::to_string(wheelMax[1]) + "," + std::to_string(wheelMax[2]) + ")");
-                    if (pendingLobbyWheelMeshes.size() >= 8u) {
-                        LOGI("Showroom detached wheel component limit reached; skipping %s", entry.name.c_str());
-                        continue;
+                    const bool assetFront=fileName.find("front")!=std::string::npos;
+                    const bool assetRear=fileName.find("rear")!=std::string::npos;
+                    std::vector<const ets1::StaticMeshLocator*> anchors;
+                    for(const auto& locator:pendingLobbyMesh.locators){
+                        const bool front=locator.name.rfind("wheel_f_",0)==0;
+                        const bool rear=locator.name.rfind("wheel_r_",0)==0;
+                        if(!front&&!rear)continue;
+                        if(assetFront&&!front)continue;
+                        if(assetRear&&!rear)continue;
+                        anchors.push_back(&locator);
                     }
-                    size_t detachedBytes = 0;
-                    for (const auto& previousWheel : pendingLobbyWheelMeshes) {
-                        detachedBytes += previousWheel.positions.size() * sizeof(float) +
-                            previousWheel.normals.size() * sizeof(float) +
-                            previousWheel.texcoords.size() * sizeof(float) +
-                            previousWheel.indices.size() * sizeof(uint16_t);
+                    const bool hasLeftRightParts=std::any_of(wheelMesh.parts.begin(),wheelMesh.parts.end(),
+                        [](const ets1::StaticMeshPart& part){return part.name=="l"||part.name=="r";});
+                    if(anchors.empty()){
+                        addDetachedWheel(std::move(wheelMesh),entry.name);
+                    }else{
+                        for(const auto* anchor:anchors){
+                            ets1::StaticMesh instance;
+                            bool extracted=false;
+                            if(hasLeftRightParts){
+                                // SCS wheel PMGs keep left/right geometry in separate named parts.
+                                const std::string side=anchor->position[0]<0.f?"l":"r";
+                                std::string partError;
+                                extracted=ets1::extractStaticMeshPart(wheelMesh,side,instance,&partError);
+                                if(!extracted)LOGI("Wheel side part %s unavailable in %s: %s",
+                                    side.c_str(),entry.name.c_str(),partError.c_str());
+                            }
+                            if(!extracted)instance=wheelMesh;
+                            ets1::setMeshTransformFromLocator(instance,*anchor);
+                            if(!addDetachedWheel(std::move(instance),entry.name))break;
+                        }
                     }
-                    const size_t wheelBytes = wheelMesh.positions.size() * sizeof(float) +
-                        wheelMesh.normals.size() * sizeof(float) +
-                        wheelMesh.texcoords.size() * sizeof(float) +
-                        wheelMesh.indices.size() * sizeof(uint16_t);
-                    if (detachedBytes >= runtimeDetachedMeshBudgetBytes ||
-                        wheelBytes > runtimeDetachedMeshBudgetBytes - detachedBytes) {
-                        LOGI("Showroom detached mesh memory budget reached; skipping %s (%zu bytes)",
-                             entry.name.c_str(), wheelBytes);
-                        continue;
-                    }
-                    uint32_t wheelPieceBase = 0;
-                    for (const auto& section : pendingLobbyMesh.sections)
-                        wheelPieceBase = std::max(wheelPieceBase, section.pieceIndex + 1);
-                    for (const auto& previousWheel : pendingLobbyWheelMeshes)
-                        for (const auto& section : previousWheel.sections)
-                            wheelPieceBase = std::max(wheelPieceBase, section.pieceIndex + 1);
-                    for (auto& section : wheelMesh.sections) section.pieceIndex += wheelPieceBase;
-                    const size_t wheelVertices = wheelMesh.positions.size() / 3u;
-                    const size_t wheelIndices = wheelMesh.indices.size();
-                    pendingLobbyWheelMeshes.push_back(std::move(wheelMesh));
-                    showroomComponentModels.push_back({entry.name, wheelPieceBase});
-                    ++mergedComponents;
-                    LOGI("Showroom wheel kept as detached mesh: %s vertices=%zu indices=%zu pieceBase=%u",
-                         entry.name.c_str(), wheelVertices, wheelIndices, wheelPieceBase);
-                    ets1::appendGameLog(storagePaths, "Showroom detached wheel mesh: " + entry.name);
                 }
                 LOGI("Showroom component candidate count (including detached wheels): %zu", mergedComponents);
             }
