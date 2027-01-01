@@ -572,7 +572,9 @@ static void loadGameData(std::string filesPath) {
             // Merge sibling PMGs that share the selected model's directory and basename
             // prefix (for example body/chassis/cab pieces). Avoid pulling in unrelated
             // truck variants from the same archive directory.
+            std::vector<std::pair<std::string, uint32_t>> showroomComponentModels;
             if (hasLobbyMesh) {
+                showroomComponentModels.push_back({lobbyModelPath, 0});
                 const std::string selectedNormalized = normalizedAssetPath(lobbyModelPath);
                 const size_t selectedSlash = selectedNormalized.find_last_of('/');
                 const size_t selectedDot = selectedNormalized.find_last_of('.');
@@ -601,10 +603,14 @@ static void loadGameData(std::string filesPath) {
                         LOGI("Showroom sibling PMG skipped %s: %s", entry.name.c_str(), componentError.c_str());
                         continue;
                     }
+                    uint32_t componentPieceBase = 0;
+                    for (const auto& section : pendingLobbyMesh.sections)
+                        componentPieceBase = std::max(componentPieceBase, section.pieceIndex + 1);
                     if (!ets1::appendStaticMesh(pendingLobbyMesh, component, &componentError)) {
                         LOGI("Showroom sibling PMG not merged %s: %s", entry.name.c_str(), componentError.c_str());
                         continue;
                     }
+                    showroomComponentModels.push_back({entry.name, componentPieceBase});
                     ++mergedComponents;
                     LOGI("Showroom sibling PMG merged: %s vertices=%zu indices=%zu",
                          entry.name.c_str(), component.positions.size() / 3, component.indices.size());
@@ -650,46 +656,27 @@ static void loadGameData(std::string filesPath) {
                 size_t decodedTextureBytes = 0;
                 constexpr size_t kMaxShowroomMaterials = 12;
                 constexpr size_t kMaxShowroomTextureBytes = 32u * 1024u * 1024u;
-                std::vector<std::string> pmdCandidates;
-                for (const auto& entry : gameArchive.entries()) {
-                    const std::string normalizedEntry = normalizedAssetPath(entry.name);
-                    if (normalizedEntry.size() <= modelDir.size() ||
-                        normalizedEntry.compare(0, modelDir.size(), modelDir) != 0) continue;
-                    const size_t extPos = entry.name.find_last_of('.');
-                    if (extPos == std::string::npos) continue;
-                    std::string ext = entry.name.substr(extPos);
-                    std::transform(ext.begin(), ext.end(), ext.begin(),
-                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                    if (ext == ".pmd") pmdCandidates.push_back(entry.name);
-                }
+                std::vector<std::pair<std::string, uint32_t>> pmdCandidates;
                 auto pathStem = [](const std::string& path) {
                     const size_t d = path.find_last_of('.');
                     return normalizedAssetPath(d == std::string::npos ? path : path.substr(0, d));
                 };
-                std::sort(pmdCandidates.begin(), pmdCandidates.end(),
-                    [&](const std::string& left, const std::string& right) {
-                        const bool le = pathStem(left) == modelStem;
-                        const bool re = pathStem(right) == modelStem;
-                        return le != re ? le : left < right;
-                    });
-                // A PMD in the same directory is not necessarily the descriptor
-                // for this PMG (the directory can contain chassis, wheels and cab).
-                // Only consume an exact-stem companion; guessing a neighbouring PMD
-                // can paint unrelated material slots onto the showroom mesh.
-                pmdCandidates.erase(
-                    std::remove_if(pmdCandidates.begin(), pmdCandidates.end(),
-                        [&](const std::string& candidate) {
-                            return pathStem(candidate) != modelStem;
-                        }),
-                    pmdCandidates.end());
-                if (pmdCandidates.empty()) {
-                    LOGI("No exact-stem PMD companion for showroom mesh %s; skipping guessed material bindings",
-                         lobbyModelPath.c_str());
-                    ets1::appendGameLog(storagePaths,
-                        "Showroom materials skipped: no exact-stem PMD for " + lobbyModelPath);
+                for (const auto& componentModel : showroomComponentModels) {
+                    const std::string wantedStem = pathStem(componentModel.first);
+                    for (const auto& entry : gameArchive.entries()) {
+                        if (pathStem(entry.name) != wantedStem) continue;
+                        const size_t extPos = entry.name.find_last_of('.');
+                        if (extPos == std::string::npos) continue;
+                        std::string ext = entry.name.substr(extPos);
+                        std::transform(ext.begin(), ext.end(), ext.begin(),
+                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        if (ext == ".pmd") pmdCandidates.push_back({entry.name, componentModel.second});
+                    }
                 }
                 bool resolvedAnyMaterial = false;
-                for (const auto& pmdPath : pmdCandidates) {
+                for (const auto& pmdCandidate : pmdCandidates) {
+                    const std::string& pmdPath = pmdCandidate.first;
+                    const uint32_t componentPieceBase = pmdCandidate.second;
                     std::vector<uint8_t> pmdBytes;
                     ets1::PmdMaterialReferences refs;
                     std::string resolveError;
@@ -731,7 +718,7 @@ static void loadGameData(std::string filesPath) {
                             }
                             decodedTextureBytes += decoded.rgba.size();
                             PendingLobbyTexture pending;
-                            pending.pieceIndex = static_cast<uint32_t>(materialIndex);
+                            pending.pieceIndex = componentPieceBase + static_cast<uint32_t>(materialIndex);
                             pending.decoded = std::move(decoded);
                             pendingLobbyTextures.push_back(std::move(pending));
                             LOGI("Showroom material[%zu] chain: %s -> %s -> %s -> %s",
@@ -748,7 +735,7 @@ static void loadGameData(std::string filesPath) {
                     }
                     // One PMD describes this selected PMG. Only fall through to a
                     // neighbouring PMD when this one produced no usable material.
-                    if (resolvedAnyMaterial || pendingLobbyTextures.size() >= kMaxShowroomMaterials ||
+                    if (pendingLobbyTextures.size() >= kMaxShowroomMaterials ||
                         decodedTextureBytes >= kMaxShowroomTextureBytes) break;
                 }
                 if (!resolvedAnyMaterial)
