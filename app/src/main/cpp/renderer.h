@@ -14,6 +14,7 @@ void drawFrame(const GraphicsSettings& settings);
 void handleTouch(float x, float y, int action, GraphicsSettings& settings);
 void setDiagnosticTexture(unsigned int texture);
 bool setLobbyModel(const StaticMesh& mesh);
+bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& detachedParts);
 void setShowroomStatus(const std::string& status);
 void setLobbyMaterialTexture(unsigned int texture);
 void setLobbyMaterialTextures(const std::vector<unsigned int>& texturesByPiece);
