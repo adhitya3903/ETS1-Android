@@ -931,8 +931,8 @@ static void loadGameData(std::string filesPath) {
                                 LOGI("Showroom DDS unresolved %s: %s", ddsPath.c_str(), resolveError.c_str());
                                 continue;
                             }
-                            if (decoded.rgba.size() > kMaxShowroomTextureBytes -
-                                std::min(decodedTextureBytes, kMaxShowroomTextureBytes)) {
+                            if (decoded.rgba.size() > runtimeTextureBudgetBytes -
+                                std::min(decodedTextureBytes, runtimeTextureBudgetBytes)) {
                                 LOGI("Showroom texture memory budget reached; skipping %s", ddsPath.c_str());
                                 break;
                             }
