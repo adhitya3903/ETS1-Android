@@ -231,6 +231,7 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
     if(!archive.readFile(path,b,error)) return false;
     if(b.size()<4) {fail(error,"PMG file is too small");return false;}
     const uint32_t version=u32(b,0);
+    mesh.formatVersion=version;
     if(version==0x506d6714u) {
         if(b.size()<104) {fail(error,"PMG 0x14 header is truncated");return false;}
         const int32_t pieces=i32(b,4),parts=i32(b,8),bones=i32(b,12),locators=i32(b,20);
