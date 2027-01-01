@@ -905,6 +905,12 @@ static void loadGameData(std::string filesPath) {
                         LOGI("Showroom PMD material scan skipped %s: %s", pmdPath.c_str(), resolveError.c_str());
                         continue;
                     }
+                    LOGI("PMD v4 descriptor: materials=%u table=0x%X data=0x%X; hierarchy fields remain opaque pending verified schema",
+                         refs.descriptorCount, refs.materialTableOffset, refs.materialDataOffset);
+                    ets1::appendGameLog(storagePaths, "PMD v4 descriptor: materials=" +
+                        std::to_string(refs.descriptorCount) + " table=" +
+                        std::to_string(refs.materialTableOffset) + " data=" +
+                        std::to_string(refs.materialDataOffset));
                     for (size_t materialIndex = 0;
                          materialIndex < refs.materials.size() &&
                          pendingLobbyTextures.size() < kMaxShowroomMaterials;
