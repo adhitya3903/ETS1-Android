@@ -181,7 +181,10 @@ bool parseTobjTexturePath(const std::vector<uint8_t>& b,std::string& path,std::s
  constexpr size_t pathOffset=48;
  if(b.size()<pathOffset||b.size()>1024u*1024u){fail(error,"TOBJ size is outside supported bounds");return false;}
  if(u32le(b,0)!=0x70B10A01u){fail(error,"Unsupported TOBJ signature");return false;}
- const uint32_t n=u32le(b,44);
+ // ETS1 TOBJ stores the path byte count at +40. Some later SCS
+ // variants place it at +44; accept that layout only when +40 is zero.
+ uint32_t n=u32le(b,40);
+ if(n==0)n=u32le(b,44);
  if(n==0||n>4096||pathOffset+n>b.size()){fail(error,"Invalid TOBJ texture path length");return false;}
  std::string candidate(reinterpret_cast<const char*>(b.data()+pathOffset),n);
  if(!safePath(candidate,".dds")){fail(error,"TOBJ texture path is not a safe DDS asset path");return false;}

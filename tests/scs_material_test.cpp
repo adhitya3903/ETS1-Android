@@ -91,7 +91,8 @@ int main() {
     const std::string texture = "/vehicle/truck/scania_rcab/color.dds";
     std::vector<uint8_t> tobj(48 + texture.size(), 0);
     put32(tobj, 0, 0x70B10A01u);
-    put32(tobj, 44, uint32_t(texture.size()));
+    // ETS1 0x11 wheel TOBJ fixture: length is stored at byte offset 40.
+    put32(tobj, 40, uint32_t(texture.size()));
     for (size_t i = 0; i < texture.size(); ++i) {
         tobj[48 + i] = uint8_t(texture[i]);
     }
@@ -101,7 +102,7 @@ int main() {
         std::cerr << "TOBJ test failed: " << error << '\n';
         return 1;
     }
-    put32(tobj, 44, 0xffffffffu);
+    put32(tobj, 40, 0xffffffffu);
     if (ets1::parseTobjTexturePath(tobj, parsed, nullptr)) {
         std::cerr << "TOBJ bounds test failed\n";
         return 1;
