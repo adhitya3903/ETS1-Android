@@ -905,17 +905,24 @@ static void loadGameData(std::string filesPath) {
                         LOGI("Showroom PMD material scan skipped %s: %s", pmdPath.c_str(), resolveError.c_str());
                         continue;
                     }
-                    LOGI("PMD v4 descriptor: materials=%u table=0x%X data=0x%X; hierarchy fields remain opaque pending verified schema",
-                         refs.descriptorCount, refs.materialTableOffset, refs.materialDataOffset);
-                    ets1::appendGameLog(storagePaths, "PMD v4 descriptor: materials=" +
-                        std::to_string(refs.descriptorCount) + " table=" +
-                        std::to_string(refs.materialTableOffset) + " data=" +
-                        std::to_string(refs.materialDataOffset));
+                    const size_t defaultLookCount = refs.materialsByLook.empty()
+                        ? refs.materials.size() : refs.materialsByLook.front().size();
+                    LOGI("PMD v4 verified tables: looks=%u variants=%u parts=%u materialsPerLook=%u defaultLook=%zu",
+                         refs.lookCount, refs.variantCount, refs.partCount, refs.materialsPerLook, defaultLookCount);
+                    ets1::appendGameLog(storagePaths, "PMD v4 verified tables: looks=" +
+                        std::to_string(refs.lookCount) + " variants=" + std::to_string(refs.variantCount) +
+                        " parts=" + std::to_string(refs.partCount) + " materialsPerLook=" +
+                        std::to_string(refs.materialsPerLook) + " defaultLook=" + std::to_string(defaultLookCount));
+                    // A PMD look is a complete material set. Use look zero (the
+                    // descriptor's default look) rather than flattening alternate
+                    // paint/material looks into sequential PMG piece slots.
+                    const auto& defaultLookMaterials = refs.materialsByLook.empty()
+                        ? refs.materials : refs.materialsByLook.front();
                     for (size_t materialIndex = 0;
-                         materialIndex < refs.materials.size() &&
+                         materialIndex < defaultLookMaterials.size() &&
                          pendingLobbyTextures.size() < kMaxShowroomMaterials;
                          ++materialIndex) {
-                        const std::string& matPath = refs.materials[materialIndex];
+                        const std::string& matPath = defaultLookMaterials[materialIndex];
                         std::vector<uint8_t> matBytes;
                         std::vector<std::string> tobjPaths;
                         if (!gameArchive.readFile(matPath, matBytes, &resolveError) ||
