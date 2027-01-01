@@ -721,7 +721,8 @@ static void loadGameData(std::string filesPath) {
                     mergedPaths.insert(normalizedAssetPath(item.path));
                 size_t wheelAnchorCount=0;
                 for(const auto& locator:pendingLobbyMesh.locators){
-                    if(locator.name.rfind("wheel_f_",0)==0||locator.name.rfind("wheel_r_",0)==0){
+                    if(locator.componentPieceBase==0&&
+                       (locator.name.rfind("wheel_f_",0)==0||locator.name.rfind("wheel_r_",0)==0)){
                         ++wheelAnchorCount;
                         LOGI("Showroom wheel locator: %s pos=(%.3f,%.3f,%.3f) quat(wxyz)=(%.3f,%.3f,%.3f,%.3f)",
                              locator.name.c_str(),locator.position[0],locator.position[1],locator.position[2],
@@ -832,7 +833,7 @@ static void loadGameData(std::string filesPath) {
                     for(const auto& locator:pendingLobbyMesh.locators){
                         const bool front=locator.name.rfind("wheel_f_",0)==0;
                         const bool rear=locator.name.rfind("wheel_r_",0)==0;
-                        if(!front&&!rear)continue;
+                        if(locator.componentPieceBase!=0||(!front&&!rear))continue;
                         if(assetFront&&!front)continue;
                         if(assetRear&&!rear)continue;
                         anchors.push_back(&locator);
@@ -890,7 +891,7 @@ static void loadGameData(std::string filesPath) {
                         for(const auto& locator:pendingLobbyMesh.locators){
                             const bool isFront=locator.name.rfind("wheel_f_",0)==0;
                             const bool isRear=locator.name.rfind("wheel_r_",0)==0;
-                            if((front&&!isFront)||(rear&&!isRear)||(!isFront&&!isRear))continue;
+                            if(locator.componentPieceBase!=0||(front&&!isFront)||(rear&&!isRear)||(!isFront&&!isRear))continue;
                             ets1::StaticMesh instance;bool extracted=false;
                             if(hasLeft&&hasRight){
                                 const std::string side=locator.position[0]<0.f?"l":"r";
