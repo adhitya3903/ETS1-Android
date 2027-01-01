@@ -12,7 +12,8 @@ enum class DdsFormat {
     Dxt3,
     Dxt5,
     Rgb24,
-    Rgba32
+    Rgba32,
+    Masked
 };
 
 struct DdsInfo {
@@ -23,6 +24,9 @@ struct DdsInfo {
     uint64_t dataSize = 0;
     DdsFormat format = DdsFormat::Unknown;
     bool hasAlpha = false;
+    uint32_t bytesPerPixel = 0;
+    uint32_t masks[4] = {0,0,0,0}; // R,G,B,A
+    bool luminance = false;
 };
 
 // Parses the legacy 128-byte DDS header. Pixel payload stays in the caller's

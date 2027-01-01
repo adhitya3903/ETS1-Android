@@ -55,6 +55,11 @@ GLuint rectProgram=0;
 GLuint lobbyVertexBuffer=0, lobbyIndexBuffer=0, lobbyModelProgram=0;
 GLint lobbyPosition=-1, lobbyNormal=-1, lobbyUv=-1, lobbyMvp=-1, lobbyModelUniform=-1, lobbySampler=-1, lobbyHasTexture=-1, lobbyAlpha=-1, lobbyReflection=-1;
 GLuint lobbyMaterialTexture=0;
+struct TexStyle { float r=1.f,g=1.f,b=1.f,a=1.f; int mode=0; };
+std::map<GLuint,TexStyle> textureStyles;
+GLint lobbyTint=-1, lobbyMode=-1;
+TexStyle styleOf(GLuint t){const auto it=textureStyles.find(t);return it==textureStyles.end()?TexStyle{}:it->second;}
+void applyStyle(GLuint t){const TexStyle s=styleOf(t);glUniform4f(lobbyTint,s.r,s.g,s.b,s.a);glUniform1f(lobbyMode,static_cast<float>(s.mode));}
 std::vector<GLuint> lobbyMaterialTextures;
 GLsizei lobbyIndexCount=0;
 std::vector<StaticMeshSection> lobbySubmeshes;
@@ -105,7 +110,7 @@ void perspective4(float* m,float aspect){
 }
 void initLobbyModelProgram(){
     const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUv; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; void main(){vec4 world=uModel*vec4(aPosition,1.0);vNormal=mat3(uModel)*aNormal;vUv=aUv;vReflectFade=1.0-clamp((-world.y-1.2)/1.2,0.0,1.0);gl_Position=uMvp*vec4(aPosition,1.0);}";
-    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; uniform float uReflection; void main(){vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);float fade=mix(1.0,vReflectFade,uReflection);gl_FragColor=vec4(base.rgb*l,base.a*uAlpha*fade);}";
+    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; uniform float uReflection; uniform vec4 uTint; uniform float uMode; void main(){if(uReflection<-0.5){gl_FragColor=vec4(0.22,0.22,0.23,1.0);return;}vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);float fade=mix(1.0,vReflectFade,uReflection);if(uMode>1.5){gl_FragColor=vec4(0.0,0.0,0.0,base.a*0.85);return;}if(uMode>0.5){gl_FragColor=vec4(mix(base.rgb,uTint.rgb,0.7)*(0.6+0.4*l),uTint.a*uAlpha*fade);return;}gl_FragColor=vec4(base.rgb*uTint.rgb*l,base.a*uAlpha*fade);}";
     GLuint v=glCreateShader(GL_VERTEX_SHADER),f=glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(v,1,&vs,nullptr);glCompileShader(v);
     glShaderSource(f,1,&fs,nullptr);glCompileShader(f);
@@ -142,8 +147,11 @@ void initLobbyModelProgram(){
     lobbyModelUniform=glGetUniformLocation(lobbyModelProgram,"uModel");
     lobbyAlpha=glGetUniformLocation(lobbyModelProgram,"uAlpha");
     lobbyReflection=glGetUniformLocation(lobbyModelProgram,"uReflection");
+    lobbyTint=glGetUniformLocation(lobbyModelProgram,"uTint");
+    lobbyMode=glGetUniformLocation(lobbyModelProgram,"uMode");
 }
-void drawLobbyModel(bool reflection=false){
+void drawLobbyModel(int pass=0){
+    const bool reflection=pass==1||pass==2;
     // lobbyFloor = titik terendah model setelah diskalakan
     if(!lobbyModelReady||!lobbyModelProgram||!lobbyVertexBuffer||!lobbyIndexBuffer||lobbyIndexCount<=0)return;
     float t[16],r[16],s[16],tr[16],model[16],view[16],viewTilt[16],proj[16],modelView[16],mvp[16];
@@ -152,7 +160,7 @@ void drawLobbyModel(bool reflection=false){
     const float elapsed=std::chrono::duration<float>(std::chrono::steady_clock::now()-launchTime).count();
     // Model SCS menghadap -Z, jadi diputar ~180 derajat supaya bagian depan
     // menghadap kamera (tampak 3/4 seperti versi PC), lalu bergoyang halus.
-    lobbyYaw=3.14159f+0.30f*std::sin(elapsed*0.42f);
+    lobbyYaw=3.14159f+0.55f*std::sin(elapsed*0.42f);
     rotateY4(r,lobbyYaw);multiply4(model,r,t);
     if(reflection){
         float mirrorScale[16],mirrorOffset[16],mirror[16],reflected[16];
@@ -161,13 +169,22 @@ void drawLobbyModel(bool reflection=false){
         translate4(mirrorOffset,0.f,2.f*lobbyFloor,0.f);multiply4(mirror,mirrorOffset,mirrorScale);
         multiply4(reflected,mirror,model);std::copy(reflected,reflected+16,model);
     }
+    if(pass==3){ // gepengkan model ke lantai
+        float flat[16],offset[16],combined[16],shadow[16];
+        identity4(flat);flat[5]=0.f;
+        translate4(offset,0.f,lobbyFloor,0.f);multiply4(combined,offset,flat);
+        multiply4(shadow,combined,model);std::copy(shadow,shadow+16,model);
+    }
     float camera[16];translate4(camera,0.f,-1.15f-lobbyFloor-0.10f*lobbyHalfDepth,-(5.1f+lobbyHalfDepth));
     rotateX4(viewTilt,-0.10f);multiply4(view,camera,viewTilt);
     perspective4(proj,static_cast<float>(screenW)/static_cast<float>(std::max(1,screenH)));
     multiply4(modelView,view,model);multiply4(mvp,proj,modelView);
-    glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glClear(GL_DEPTH_BUFFER_BIT);
-    if(reflection){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);glFrontFace(GL_CW);}
-    glUseProgram(lobbyModelProgram);glUniform1f(lobbyAlpha,reflection?0.26f:1.f);glUniform1f(lobbyReflection,reflection?1.f:0.f);glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
+    glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);
+    if(pass!=2)glClear(GL_DEPTH_BUFFER_BIT); // pass 2 memakai depth dari pass 1
+    if(reflection){glFrontFace(GL_CW);}
+    if(pass==1){glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);}
+    if(pass==2){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);}
+    glUseProgram(lobbyModelProgram);glUniform1f(lobbyAlpha,reflection?0.45f:1.f);glUniform1f(lobbyReflection,pass==3?-1.f:(reflection?1.f:0.f));glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
     glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,model);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(lobbySampler,0);
@@ -213,7 +230,10 @@ void drawLobbyModel(bool reflection=false){
             indexCount += next.indexCount;
             ++sectionIndex;
         }
+        const int mode=styleOf(pieceTexture).mode;
+        if ((pass==0 && mode!=0) || (pass!=0 && mode==2)) continue; // digambar belakangan
         if (boundTexture != pieceTexture) {
+            applyStyle(pieceTexture);
             glBindTexture(GL_TEXTURE_2D, pieceTexture);
             glUniform1f(lobbyHasTexture, pieceTexture ? 1.f : 0.f);
             boundTexture = pieceTexture;
@@ -245,6 +265,7 @@ void drawLobbyModel(bool reflection=false){
                 ? (section.materialIndex < lobbyMaterialTextures.size() ? lobbyMaterialTextures[section.materialIndex] : 0u)
                 : lobbyMaterialTexture;
             if (texture != partBoundTexture) {
+                applyStyle(texture);
                 glBindTexture(GL_TEXTURE_2D, texture);
                 glUniform1f(lobbyHasTexture, texture ? 1.f : 0.f);
                 partBoundTexture = texture;
@@ -253,9 +274,26 @@ void drawLobbyModel(bool reflection=false){
                 reinterpret_cast<const void*>(static_cast<uintptr_t>(section.firstIndex) * sizeof(uint16_t)));
         }
     }
+    // bayangan dulu, lalu kaca: keduanya tembus pandang, tanpa menulis depth
+    if(pass==0){
+        glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,model);
+        glBindBuffer(GL_ARRAY_BUFFER,lobbyVertexBuffer);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,lobbyIndexBuffer);
+        glVertexAttribPointer(static_cast<GLuint>(lobbyPosition),3,GL_FLOAT,GL_FALSE,8*sizeof(float),nullptr);
+        glVertexAttribPointer(static_cast<GLuint>(lobbyNormal),3,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(3*sizeof(float)));
+        glVertexAttribPointer(static_cast<GLuint>(lobbyUv),2,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(6*sizeof(float)));
+        glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+        for(int wanted : {2,1}) for(const auto& s : lobbySubmeshes){
+            const GLuint texture=s.materialIndex<lobbyMaterialTextures.size()?lobbyMaterialTextures[s.materialIndex]:0u;
+            if(styleOf(texture).mode!=wanted || s.firstIndex>static_cast<uint32_t>(lobbyIndexCount) ||
+               s.indexCount>static_cast<uint32_t>(lobbyIndexCount)-s.firstIndex) continue;
+            glBindTexture(GL_TEXTURE_2D,texture);glUniform1f(lobbyHasTexture,1.f);applyStyle(texture);
+            glDrawElements(GL_TRIANGLES,static_cast<GLsizei>(s.indexCount),GL_UNSIGNED_SHORT,
+                reinterpret_cast<const void*>(static_cast<uintptr_t>(s.firstIndex)*sizeof(uint16_t)));
+        }
+    }
     glDisableVertexAttribArray(static_cast<GLuint>(lobbyPosition));glDisableVertexAttribArray(static_cast<GLuint>(lobbyNormal));glDisableVertexAttribArray(static_cast<GLuint>(lobbyUv));
     glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glUniform1f(lobbyAlpha,1.f);glUniform1f(lobbyReflection,0.f);glUseProgram(0);glDisable(GL_DEPTH_TEST);
-    if(reflection){glDepthMask(GL_TRUE);glFrontFace(GL_CCW);glDisable(GL_BLEND);}
+    glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);glDepthMask(GL_TRUE);glFrontFace(GL_CCW);glDisable(GL_BLEND);
 }
 void initRectProgram(){
     const char* vs="attribute vec2 aPos; void main(){ gl_Position=vec4(aPos,0.0,1.0); }";
@@ -382,8 +420,12 @@ void drawLobby(int active){
             const float c=.995f-.19f*f;
             rect(0,394.f+band*6.2f,1024,6.4f,c,c,c,1.f);
         }
-        drawLobbyModel(true);
-        drawLobbyModel(false);
+        drawLobbyModel(1);
+        drawLobbyModel(2);
+        bool realShadow=false;
+        for(const auto& entry : textureStyles) if(entry.second.mode==2) realShadow=true;
+        if(!realShadow) drawLobbyModel(3); // cadangan kalau shadow.dds tidak terbaca
+        drawLobbyModel(0);
         rect(0,0,1024,530,.96f,.96f,.96f,.10f);
         for(int i=0;i<14;i++){const float c=.86f+.007f*i; rect(0,530+i*5.f,1024,5,c,c,c);}
     } else {
@@ -682,7 +724,9 @@ bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& d
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
 void setLobbyMaterialTexture(unsigned int texture){lobbyMaterialTexture=(GLuint)texture;}
+void setTextureStyle(unsigned int t,float r,float g,float b,float a,int mode){textureStyles[t]={r,g,b,a,mode};}
 void setLobbyMaterialTextures(const std::vector<unsigned int>& texturesByPiece){
+    if(texturesByPiece.empty()) textureStyles.clear();
     lobbyMaterialTextures.clear();
     lobbyMaterialTextures.reserve(texturesByPiece.size());
     for (unsigned int texture : texturesByPiece) lobbyMaterialTextures.push_back(static_cast<GLuint>(texture));

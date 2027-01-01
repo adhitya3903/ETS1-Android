@@ -140,6 +140,30 @@ bool decodeDdsRgba8(const std::vector<uint8_t>& bytes, const DdsInfo& info,
         return true;
     }
 
+    if (info.format == DdsFormat::Masked) {
+        const size_t bpp = info.bytesPerPixel;
+        if (bpp == 0 || bpp > 4 || pixelCount > available / bpp) {
+            rgba.clear(); setError(error, "Masked DDS payload is truncated"); return false;
+        }
+        const auto channel = [](uint32_t pixel, uint32_t mask, uint8_t fallback) -> uint8_t {
+            if (mask == 0) return fallback;
+            unsigned shift = 0;
+            while (((mask >> shift) & 1u) == 0) ++shift;
+            const uint64_t max = mask >> shift;
+            return static_cast<uint8_t>(static_cast<uint64_t>((pixel & mask) >> shift) * 255u / max);
+        };
+        for (size_t i = 0; i < static_cast<size_t>(pixelCount); ++i) {
+            uint32_t pixel = 0;
+            for (size_t b = 0; b < bpp; ++b) pixel |= static_cast<uint32_t>(bytes[offset + i * bpp + b]) << (8 * b);
+            const uint8_t r = channel(pixel, info.masks[0], 0);
+            rgba[i * 4] = r;
+            rgba[i * 4 + 1] = info.luminance ? r : channel(pixel, info.masks[1], 0);
+            rgba[i * 4 + 2] = info.luminance ? r : channel(pixel, info.masks[2], 0);
+            rgba[i * 4 + 3] = channel(pixel, info.masks[3], 255);
+        }
+        return true;
+    }
+
     if (info.format != DdsFormat::Dxt1 && info.format != DdsFormat::Dxt3 &&
         info.format != DdsFormat::Dxt5) {
         rgba.clear(); setError(error, "DDS format cannot be decoded"); return false;

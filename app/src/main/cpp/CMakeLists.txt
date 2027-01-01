@@ -15,7 +15,7 @@ add_library(ets1 SHARED
     font_renderer.cpp
     graphics_settings.cpp
     scs_archive.cpp
-    scs_model.cpp
+    scs_model.cpp truck_interior.cpp
     scs_material.cpp
     scs_asset_catalog.cpp
     dds_texture.cpp

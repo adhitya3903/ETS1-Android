@@ -15,6 +15,7 @@
 #include "scs_archive.h"
 #include "scs_material.h"
 #include "scs_model.h"
+#include "truck_interior.h"
 #include "scs_asset_catalog.h"
 #include "storage_paths.h"
 #include "session_controller.h"
@@ -22,6 +23,7 @@
 #include "gl_texture.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <random>
 #include <cctype>
 #include <dirent.h>
@@ -347,7 +349,7 @@ static std::atomic<bool> loadDone{false};
 static std::atomic<float> loadProgress{0.1f};
 static bool loadStarted = false, uiApplied = false, hasTexture = false, musicStarted = false, musicAttempted = false;
 static std::vector<std::string> pendingEntries;
-struct PendingLobbyTexture { uint32_t materialIndex = 0; ets1::DecodedTexture decoded; std::vector<uint32_t> aliases; };
+struct PendingLobbyTexture { uint32_t materialIndex = 0; ets1::DecodedTexture decoded; std::vector<uint32_t> aliases; int mode = 0; float tint[3] = {1.f,1.f,1.f}; };
 static std::vector<PendingLobbyTexture> pendingLobbyTextures;
 static std::vector<GLuint> lobbyTextures;
 static ets1::DecodedTexture pendingTexture;
@@ -373,17 +375,17 @@ static void configureRuntimeBudgets(const ets1::DeviceCapabilities& device) {
     if (memoryClass < 512 || device.softwareRenderer) {
         runtimeMusicBudgetBytes = 8u * 1024u * 1024u;
         runtimeTextureBudgetBytes = 6u * 1024u * 1024u;
-        runtimeDetachedMeshBudgetBytes = 4u * 1024u * 1024u;
+        runtimeDetachedMeshBudgetBytes = 8u * 1024u * 1024u;
         runtimeMaxMusicCandidates = 2u;
     } else if (memoryClass < 1024 || device.maxTextureSize < 4096) {
         runtimeMusicBudgetBytes = 16u * 1024u * 1024u;
         runtimeTextureBudgetBytes = 32u * 1024u * 1024u;
-        runtimeDetachedMeshBudgetBytes = 8u * 1024u * 1024u;
+        runtimeDetachedMeshBudgetBytes = 16u * 1024u * 1024u;
         runtimeMaxMusicCandidates = 3u;
     } else {
         runtimeMusicBudgetBytes = 32u * 1024u * 1024u;
         runtimeTextureBudgetBytes = 48u * 1024u * 1024u;
-        runtimeDetachedMeshBudgetBytes = 16u * 1024u * 1024u;
+        runtimeDetachedMeshBudgetBytes = 32u * 1024u * 1024u;
         runtimeMaxMusicCandidates = 4u;
     }
 }
@@ -810,6 +812,15 @@ static void loadGameData(std::string filesPath) {
                         pieceBase=std::max(pieceBase,section.pieceIndex+1);
                         materialBase=std::max(materialBase,section.materialIndex+1);
                     }
+                    // Locator roda berotasi +-90 derajat pada sumbu Y, sedangkan mesh roda
+                    // (varian left/right) sudah menghadap sisinya sendiri. Rotasinya
+                    // dibuang, hanya skala dan posisi locator yang dipakai.
+                    if(!variantName.empty()){
+                        auto& t=instance.transform;
+                        const float s=std::sqrt(t[0]*t[0]+t[1]*t[1]+t[2]*t[2]);
+                        for(int k : {1,2,4,6,8,9}) t[k]=0.f;
+                        t[0]=t[5]=t[10]=s;
+                    }
                     for(auto& section:instance.sections){section.pieceIndex+=pieceBase;section.materialIndex+=materialBase;}
                     for(auto& part:instance.parts){part.firstPiece+=pieceBase;part.componentPieceBase=pieceBase;}
                     for(auto& locator:instance.locators)locator.componentPieceBase=pieceBase;
@@ -975,6 +986,19 @@ static void loadGameData(std::string filesPath) {
                         }
                     }
                 }
+                // Interior (jok, dasbor) dimuat setelah roda. Hanya dipasang kalau
+                // posisinya memang di dalam bodi, supaya tidak ada benda melayang.
+                for (auto& piece : ets1::loadTruckInterior(gameArchive, lobbyModelPath)) {
+                    bool inside = true;
+                    for (size_t v = 0; v + 2 < piece.mesh.positions.size() && inside; v += 3)
+                        for (size_t axis = 0; axis < 3; ++axis) {
+                            const float p = piece.mesh.positions[v + axis];
+                            if (p < bodyMin[axis] - 0.3f || p > bodyMax[axis] + 0.3f) inside = false;
+                        }
+                    ets1::appendGameLog(storagePaths, std::string(inside ? "Interior dipasang: "
+                        : "Interior dilewati (di luar bodi): ") + piece.path);
+                    if (inside) addDetachedWheel(std::move(piece.mesh), piece.path, {});
+                }
                 LOGI("Showroom component candidate count (including detached wheels): %zu", mergedComponents);
             }
             // Inventory companions beside the selected truck model using normalized
@@ -1013,7 +1037,7 @@ static void loadGameData(std::string filesPath) {
                 // by the material index stored in its PMG piece descriptor.
                 pendingLobbyTextures.clear();
                 size_t decodedTextureBytes = 0;
-                constexpr size_t kMaxShowroomMaterials = 64;
+                constexpr size_t kMaxShowroomMaterials = 128;
                 struct PmdCandidate { std::string path; uint32_t pieceBase=0; uint32_t materialBase=0; std::string variantName; };
                 std::vector<PmdCandidate> pmdCandidates;
                 auto pathStem = [](const std::string& path) {
@@ -1105,6 +1129,15 @@ static void loadGameData(std::string filesPath) {
                                 ets1::appendGameLog(storagePaths, "PMG part " + meshPart.name +
                                     (visibility[n] ? " : tampil" : " : disembunyikan"));
                         }
+                        // Part "shadow" disembunyikan PMD, tapi lobby membutuhkannya.
+                        if (componentPieceBase == 0) {
+                            size_t n = 0;
+                            for (const auto& meshPart : pendingLobbyMesh.parts) {
+                                if (meshPart.componentPieceBase != 0) continue;
+                                if (meshPart.name == "shadow" && n < visibility.size()) visibility[n] = true;
+                                ++n;
+                            }
+                        }
                         std::string visibilityError;
                         bool foundPartTable=false,appliedVisibility=false;
                         const auto bodyPart=std::find_if(pendingLobbyMesh.parts.begin(),pendingLobbyMesh.parts.end(),
@@ -1175,17 +1208,6 @@ static void loadGameData(std::string filesPath) {
                             }
                             const std::string ddsPath = resolveAssetPath(tobjPath,ddsReference);
                             const std::string ddsKey = normalizedAssetPath(ddsPath);
-                            // Bidang bayangan pakai format DDS yang belum didukung:
-                            // sembunyikan daripada digambar sebagai pelat abu-abu.
-                            if (ddsKey.find("/shadow.dds") != std::string::npos) {
-                                const uint32_t slot = componentMaterialBase + static_cast<uint32_t>(materialIndex);
-                                auto& sections = pendingLobbyMesh.sections;
-                                sections.erase(std::remove_if(sections.begin(), sections.end(),
-                                    [slot](const ets1::StaticMeshSection& s){ return s.materialIndex == slot; }),
-                                    sections.end());
-                                materialResolved = true;
-                                break;
-                            }
                             const auto cached = textureByDds.find(ddsKey);
                             if (cached != textureByDds.end()) {
                                 pendingLobbyTextures[cached->second].aliases.push_back(
@@ -1197,6 +1219,14 @@ static void loadGameData(std::string filesPath) {
                             ets1::DecodedTexture decoded;
                             if (!ets1::loadDdsRgba8(gameArchive, ddsPath, decoded, &resolveError)) {
                                 LOGI("Showroom DDS unresolved %s: %s", ddsPath.c_str(), resolveError.c_str());
+                                ets1::appendGameLog(storagePaths, "DDS gagal: " + ddsPath + " : " + resolveError);
+                                if (ddsKey.find("/shadow.dds") != std::string::npos) {
+                                    const uint32_t slot = componentMaterialBase + static_cast<uint32_t>(materialIndex);
+                                    auto& sections = pendingLobbyMesh.sections;
+                                    sections.erase(std::remove_if(sections.begin(), sections.end(),
+                                        [slot](const ets1::StaticMeshSection& s){ return s.materialIndex == slot; }),
+                                        sections.end());
+                                }
                                 continue;
                             }
                             if (decoded.rgba.size() > runtimeTextureBudgetBytes -
@@ -1208,6 +1238,27 @@ static void loadGameData(std::string filesPath) {
                             PendingLobbyTexture pending;
                             pending.materialIndex = componentMaterialBase + static_cast<uint32_t>(materialIndex);
                             pending.decoded = std::move(decoded);
+                            if (ddsKey.find("/shadow.dds") != std::string::npos) {
+                                pending.mode = 2;
+                                auto& px = pending.decoded.rgba;
+                                bool hasAlpha = false;
+                                for (size_t i = 3; i < px.size(); i += 4) if (px[i] != 255) { hasAlpha = true; break; }
+                                if (!hasAlpha) // bayangan berupa gambar abu-abu: gelap = pekat
+                                    for (size_t i = 0; i + 3 < px.size(); i += 4) px[i + 3] = static_cast<uint8_t>(255 - px[i]);
+                            } else if (ddsKey.find("glass") != std::string::npos) {
+                                pending.mode = 1;
+                                pending.tint[0] = 0.62f; pending.tint[1] = 0.74f; pending.tint[2] = 0.70f;
+                            } else if (ddsKey.find("/interior/") == std::string::npos && ddsKey.size() >= 10 && ddsKey.compare(ddsKey.size()-10, 10, "/color.dds") == 0) {
+                                // Warna cat meniru lobby PC (dipilih manual per merk).
+                                const auto paint = [&](float r, float g, float b) {
+                                    pending.tint[0] = r*1.25f; pending.tint[1] = g*1.25f; pending.tint[2] = b*1.25f;
+                                };
+                                if (ddsKey.find("scania") != std::string::npos) paint(1.00f,0.56f,0.08f);
+                                else if (ddsKey.find("mercedes") != std::string::npos) paint(0.95f,0.93f,0.83f);
+                                else if (ddsKey.find("volvo") != std::string::npos) paint(0.78f,0.92f,0.86f);
+                                else if (ddsKey.find("renault") != std::string::npos) paint(0.82f,0.08f,0.09f);
+                                else paint(0.12f,0.32f,0.72f);
+                            }
                             textureByDds[ddsKey] = pendingLobbyTextures.size();
                             pendingLobbyTextures.push_back(std::move(pending));
                             LOGI("Showroom material[%zu] chain: %s -> %s -> %s -> %s",
@@ -1396,6 +1447,8 @@ static void pollLoading() {
                 texturesByMaterial[pending.materialIndex] = texture;
                 for (uint32_t alias : pending.aliases) texturesByMaterial[alias] = texture;
                 lobbyTextures.push_back(texture);
+                ets1::setTextureStyle(texture, pending.tint[0], pending.tint[1], pending.tint[2],
+                                      pending.mode == 1 ? 0.55f : 1.f, pending.mode);
                 LOGI("Showroom material texture uploaded: material=%u size=%ux%u",
                      pending.materialIndex, pending.decoded.info.width, pending.decoded.info.height);
             } else {

@@ -8,6 +8,8 @@
 #include <vector>
 
 namespace ets1 {
+// mode: 0 biasa/cat, 1 kaca, 2 bayangan
+void setTextureStyle(unsigned int texture, float r, float g, float b, float a, int mode);
 bool initRenderer(AAssetManager* assetManager);
 void resizeRenderer(int width, int height);
 void drawFrame(const GraphicsSettings& settings);

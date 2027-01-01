@@ -13,7 +13,7 @@ void fail(std::string* error, const char* message) {
     if (error) *error = message;
 }
 bool addLevelSize(DdsFormat format, uint32_t width, uint32_t height,
-                  uint64_t& total) {
+                  uint32_t bytesPerPixel, uint64_t& total) {
     uint64_t level = 0;
     if (format == DdsFormat::Dxt1 || format == DdsFormat::Dxt3 ||
         format == DdsFormat::Dxt5) {
@@ -23,6 +23,8 @@ bool addLevelSize(DdsFormat format, uint32_t width, uint32_t height,
         level = blocksWide * blocksHigh * blockBytes;
     } else if (format == DdsFormat::Rgb24) {
         level = static_cast<uint64_t>(width) * height * 3;
+    } else if (format == DdsFormat::Masked) {
+        level = static_cast<uint64_t>(width) * height * bytesPerPixel;
     } else if (format == DdsFormat::Rgba32) {
         level = static_cast<uint64_t>(width) * height * 4;
     } else {
@@ -82,6 +84,15 @@ bool parseDds(const std::vector<uint8_t>& bytes, DdsInfo& info,
                bMask == 0x000000ffu && aMask == 0xff000000u) {
         format = DdsFormat::Rgba32;
         alpha = true;
+    } else if ((pixelFlags & 0x20042u) != 0 &&
+               (rgbBits == 8 || rgbBits == 16 || rgbBits == 24 || rgbBits == 32) &&
+               (rMask | gMask | bMask | aMask) != 0) {
+        format = DdsFormat::Masked;
+        info.bytesPerPixel = rgbBits / 8;
+        info.luminance = (pixelFlags & 0x20000u) != 0;
+        info.masks[0] = rMask; info.masks[1] = gMask; info.masks[2] = bMask;
+        info.masks[3] = (pixelFlags & 0x3u) != 0 ? aMask : 0;
+        alpha = info.masks[3] != 0;
     } else {
         fail(error, "DDS pixel layout is unsupported");
         return false;
@@ -96,7 +107,7 @@ bool parseDds(const std::vector<uint8_t>& bytes, DdsInfo& info,
     uint32_t levelWidth = width;
     uint32_t levelHeight = height;
     for (uint32_t level = 0; level < mipCount; ++level) {
-        if (!addLevelSize(format, levelWidth, levelHeight, payloadSize)) {
+        if (!addLevelSize(format, levelWidth, levelHeight, info.bytesPerPixel, payloadSize)) {
             fail(error, "Unable to calculate DDS payload size");
             return false;
         }
