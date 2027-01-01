@@ -4,9 +4,19 @@
 #include <vector>
 
 static void put32(std::vector<uint8_t>& bytes, size_t pos, uint32_t value) {
-    for (int i = 0; i < 4; ++i) {
-        bytes[pos + static_cast<size_t>(i)] = uint8_t(value >> (i * 8));
+    for (int i = 0; i < 4; ++i) bytes[pos + static_cast<size_t>(i)] = uint8_t(value >> (i * 8));
+}
+static void put64(std::vector<uint8_t>& bytes,size_t pos,uint64_t value){
+    for(int i=0;i<8;++i)bytes[pos+static_cast<size_t>(i)]=uint8_t(value>>(i*8));
+}
+static uint64_t token38(const std::string& value){
+    uint64_t encoded=0,multiplier=1;
+    for(char c:value){
+        const uint64_t digit=c>='0'&&c<='9'?static_cast<uint64_t>(c-'0'+1):
+            c>='a'&&c<='z'?static_cast<uint64_t>(c-'a'+11):c=='_'?37u:0u;
+        encoded+=digit*multiplier;multiplier*=38u;
     }
+    return encoded;
 }
 
 int main() {
@@ -39,6 +49,31 @@ int main() {
         refs.materialsByLook.size() != 1 || refs.materials.size() != 2) {
         std::cerr << "PMD test failed: " << error << '\n';
         return 1;
+    }
+
+    // One PMD v4 variant with a single part and visible=0. This verifies
+    // the variant/part attribute links and per-variant value-row offsets.
+    const std::string variantMaterial="/vehicle/truck/test.mat";
+    const uint32_t variantData=112;
+    std::vector<uint8_t> variantPmd(variantData+variantMaterial.size()+1,0);
+    put32(variantPmd,0,4);put32(variantPmd,4,1);put32(variantPmd,8,1);
+    put32(variantPmd,16,1);put32(variantPmd,20,1);put32(variantPmd,24,1);
+    put32(variantPmd,28,4);put32(variantPmd,32,static_cast<uint32_t>(variantMaterial.size()+1));
+    put32(variantPmd,36,64);put32(variantPmd,40,72);put32(variantPmd,44,80);
+    put32(variantPmd,48,88);put32(variantPmd,52,92);put32(variantPmd,56,108);put32(variantPmd,60,variantData);
+    put64(variantPmd,64,token38("default"));put64(variantPmd,72,token38("stock"));
+    put32(variantPmd,80,0);put32(variantPmd,84,1);put32(variantPmd,88,0);
+    put64(variantPmd,92,token38("visible"));put32(variantPmd,100,0);put32(variantPmd,104,0);
+    put32(variantPmd,108,variantData);
+    for(size_t i=0;i<variantMaterial.size();++i)variantPmd[variantData+i]=static_cast<uint8_t>(variantMaterial[i]);
+    ets1::PmdMaterialReferences variantRefs;
+    if(!ets1::parsePmdMaterialReferences(variantPmd,variantRefs,&error)||
+       variantRefs.variants.size()!=1||variantRefs.variants[0].name!="stock"||
+       variantRefs.variants[0].parts.size()!=1||variantRefs.variants[0].parts[0].visible||
+       variantRefs.variants[0].parts[0].attributes.size()!=1||
+       variantRefs.variants[0].parts[0].attributes[0].name!="visible"||
+       variantRefs.variants[0].parts[0].attributes[0].intValue!=0){
+        std::cerr<<"PMD variant test failed: "<<error<<'\\n';return 1;
     }
 
     const std::string matText =
