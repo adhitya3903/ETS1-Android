@@ -904,21 +904,46 @@ static void loadGameData(std::string filesPath) {
                 // vehicle/wheel tree rather than beside the truck descriptor.
                 if(pendingLobbyWheelMeshes.empty()&&wheelAnchorCount>0){
                     bool genericFrontLoaded=false,genericRearLoaded=false;
+                    std::vector<const ets1::ScsArchive::Entry*> sharedWheelCandidates;
                     for(const auto& entry:gameArchive.entries()){
-                        if(genericFrontLoaded&&genericRearLoaded)break;
                         const std::string candidate=normalizedAssetPath(entry.name);
                         const size_t dot=candidate.find_last_of('.');
                         if(dot==std::string::npos||candidate.substr(dot)!=".pmg"||
                            candidate.find("vehicle/wheel/")==std::string::npos)continue;
                         const size_t slash=candidate.find_last_of('/');
                         const std::string fileName=candidate.substr(slash==std::string::npos?0:slash+1,dot-(slash==std::string::npos?0:slash+1));
+                        if((fileName.find("front")==std::string::npos&&fileName.find("rear")==std::string::npos)||
+                           fileName.find("spare")!=std::string::npos)continue;
+                        sharedWheelCandidates.push_back(&entry);
+                    }
+                    // Archive directory order is not a model-selection policy.
+                    // Prefer canonical front.pmg/rear.pmg; rear_single is only a fallback.
+                    auto wheelCandidateRank=[](const ets1::ScsArchive::Entry* entry){
+                        const std::string candidate=normalizedAssetPath(entry->name);
+                        const size_t slash=candidate.find_last_of('/');
+                        const std::string fileName=candidate.substr(slash==std::string::npos?0:slash+1);
+                        if(fileName=="front.pmg"||fileName=="rear.pmg")return 0;
+                        if(fileName.find("rear_single")!=std::string::npos)return 2;
+                        return 1;
+                    };
+                    std::sort(sharedWheelCandidates.begin(),sharedWheelCandidates.end(),
+                        [&](const auto* a,const auto* b){
+                            const int rankA=wheelCandidateRank(a),rankB=wheelCandidateRank(b);
+                            if(rankA!=rankB)return rankA<rankB;
+                            return normalizedAssetPath(a->name)<normalizedAssetPath(b->name);
+                        });
+                    for(const auto* entry:sharedWheelCandidates){
+                        if(genericFrontLoaded&&genericRearLoaded)break;
+                        const std::string candidate=normalizedAssetPath(entry->name);
+                        const size_t dot=candidate.find_last_of('.');
+                        const size_t slash=candidate.find_last_of('/');
+                        const std::string fileName=candidate.substr(slash==std::string::npos?0:slash+1,dot-(slash==std::string::npos?0:slash+1));
                         const bool front=fileName.find("front")!=std::string::npos;
                         const bool rear=fileName.find("rear")!=std::string::npos;
-                        if((!front&&!rear)||(front&&genericFrontLoaded)||(rear&&genericRearLoaded))continue;
-                        if(fileName.find("spare")!=std::string::npos)continue;
+                        if((front&&genericFrontLoaded)||(rear&&genericRearLoaded))continue;
                         ets1::StaticMesh sharedWheel;std::string sharedError;
-                        if(!ets1::loadPmgStaticMesh(gameArchive,entry.name,sharedWheel,&sharedError)){
-                            LOGI("Shared wheel PMG skipped %s: %s",entry.name.c_str(),sharedError.c_str());continue;
+                        if(!ets1::loadPmgStaticMesh(gameArchive,entry->name,sharedWheel,&sharedError)){
+                            LOGI("Shared wheel PMG skipped %s: %s",entry->name.c_str(),sharedError.c_str());continue;
                         }
                         bool addedForAxle=false;
                         for(const auto& locator:pendingLobbyMesh.locators){
@@ -928,11 +953,17 @@ static void loadGameData(std::string filesPath) {
                             // Keep both "l" and "r" PMG surface groups together.
                             ets1::StaticMesh instance=sharedWheel;
                             ets1::setMeshTransformFromLocator(instance,locator);
-                            if(!addDetachedWheel(std::move(instance),entry.name,locator.position[0]<0.f?"left":"right"))break;
+                            if(!addDetachedWheel(std::move(instance),entry->name,locator.position[0]<0.f?"left":"right"))break;
                             addedForAxle=true;
                         }
-                        if(front&&addedForAxle)genericFrontLoaded=true;
-                        if(rear&&addedForAxle)genericRearLoaded=true;
+                        if(front&&addedForAxle){
+                            genericFrontLoaded=true;
+                            LOGI("Selected shared front wheel model: %s",entry->name.c_str());
+                        }
+                        if(rear&&addedForAxle){
+                            genericRearLoaded=true;
+                            LOGI("Selected shared rear wheel model: %s",entry->name.c_str());
+                        }
                     }
                 }
                 LOGI("Showroom component candidate count (including detached wheels): %zu", mergedComponents);
