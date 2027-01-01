@@ -53,7 +53,7 @@ FrameStats frameStats;
 
 GLuint rectProgram=0;
 GLuint lobbyVertexBuffer=0, lobbyIndexBuffer=0, lobbyModelProgram=0;
-GLint lobbyPosition=-1, lobbyNormal=-1, lobbyUv=-1, lobbyMvp=-1, lobbyModelUniform=-1, lobbySampler=-1, lobbyHasTexture=-1;
+GLint lobbyPosition=-1, lobbyNormal=-1, lobbyUv=-1, lobbyMvp=-1, lobbyModelUniform=-1, lobbySampler=-1, lobbyHasTexture=-1, lobbyAlpha=-1;
 GLuint lobbyMaterialTexture=0;
 std::vector<GLuint> lobbyMaterialTextures;
 GLsizei lobbyIndexCount=0;
@@ -103,7 +103,7 @@ void perspective4(float* m,float aspect){
 }
 void initLobbyModelProgram(){
     const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUv; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; varying vec2 vUv; void main(){vNormal=mat3(uModel)*aNormal;vUv=aUv;gl_Position=uMvp*vec4(aPosition,1.0);}";
-    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; uniform sampler2D uTexture; uniform float uHasTexture; void main(){vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);gl_FragColor=vec4(base.rgb*l,base.a);}";
+    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; void main(){vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);gl_FragColor=vec4(base.rgb*l,base.a*uAlpha);}";
     GLuint v=glCreateShader(GL_VERTEX_SHADER),f=glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(v,1,&vs,nullptr);glCompileShader(v);
     glShaderSource(f,1,&fs,nullptr);glCompileShader(f);
@@ -138,8 +138,9 @@ void initLobbyModelProgram(){
     lobbyHasTexture=glGetUniformLocation(lobbyModelProgram,"uHasTexture");
     lobbyMvp=glGetUniformLocation(lobbyModelProgram,"uMvp");
     lobbyModelUniform=glGetUniformLocation(lobbyModelProgram,"uModel");
+    lobbyAlpha=glGetUniformLocation(lobbyModelProgram,"uAlpha");
 }
-void drawLobbyModel(){
+void drawLobbyModel(bool reflection=false){
     if(!lobbyModelReady||!lobbyModelProgram||!lobbyVertexBuffer||!lobbyIndexBuffer||lobbyIndexCount<=0)return;
     float t[16],r[16],s[16],tr[16],model[16],view[16],viewTilt[16],proj[16],modelView[16],mvp[16];
     translate4(tr,-lobbyCenter[0],-lobbyCenter[1],-lobbyCenter[2]);
@@ -148,12 +149,20 @@ void drawLobbyModel(){
     // Showroom presentation: gently turn left/right around the front three-quarter view.
     lobbyYaw=0.20f+0.48f*std::sin(elapsed*0.42f);
     rotateY4(r,lobbyYaw);multiply4(model,r,t);
+    if(reflection){
+        float mirrorScale[16],mirrorOffset[16],mirror[16],reflected[16];
+        identity4(mirrorScale);mirrorScale[5]=-1.f;
+        // Reflect around the showroom floor plane (truck-local Y ~= -1.5).
+        translate4(mirrorOffset,0.f,-3.f,0.f);multiply4(mirror,mirrorOffset,mirrorScale);
+        multiply4(reflected,mirror,model);std::copy(reflected,reflected+16,model);
+    }
     float camera[16];translate4(camera,0.f,-0.20f,-6.8f);
     rotateX4(viewTilt,-0.10f);multiply4(view,camera,viewTilt);
     perspective4(proj,static_cast<float>(screenW)/static_cast<float>(std::max(1,screenH)));
     multiply4(modelView,view,model);multiply4(mvp,proj,modelView);
     glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glClear(GL_DEPTH_BUFFER_BIT);
-    glUseProgram(lobbyModelProgram);glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
+    if(reflection){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);glFrontFace(GL_CW);}
+    glUseProgram(lobbyModelProgram);glUniform1f(lobbyAlpha,reflection?0.20f:1.f);glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
     glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,model);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(lobbySampler,0);
@@ -240,7 +249,8 @@ void drawLobbyModel(){
         }
     }
     glDisableVertexAttribArray(static_cast<GLuint>(lobbyPosition));glDisableVertexAttribArray(static_cast<GLuint>(lobbyNormal));glDisableVertexAttribArray(static_cast<GLuint>(lobbyUv));
-    glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glUseProgram(0);glDisable(GL_DEPTH_TEST);
+    glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glUniform1f(lobbyAlpha,1.f);glUseProgram(0);glDisable(GL_DEPTH_TEST);
+    if(reflection){glDepthMask(GL_TRUE);glFrontFace(GL_CCW);glDisable(GL_BLEND);}
 }
 void initRectProgram(){
     const char* vs="attribute vec2 aPos; void main(){ gl_Position=vec4(aPos,0.0,1.0); }";
@@ -359,11 +369,18 @@ void labelC(const char* s,float cx,float y,float scale,float r=.96f,float g=.96f
 // latar lobby + menu bawah; active = indeks menu terpilih (-1 = tidak ada)
 void drawLobby(int active){
     if(lobbyPage==0 && lobbyModelReady){
-        glClearColor(.075f,.095f,.12f,1.f);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-        drawLobbyModel();
-        rect(0,0,1024,475,.035f,.045f,.06f,.30f);
-        labelC("TRUCK SHOWROOM",512,455,0.95f,.94f,.78f,.52f);
-        rect(0,475,1024,125,.025f,.03f,.04f,.82f);
+        glClearColor(.985f,.985f,.985f,1.f);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        // Clean white showroom wall fading into a soft grey floor.
+        for(int band=0;band<22;++band){
+            const float f=static_cast<float>(band)/21.f;
+            const float c=.995f-.19f*f;
+            rect(0,365.f+band*5.f,1024,5.f,c,c,c,1.f);
+        }
+        drawLobbyModel(true);
+        drawLobbyModel(false);
+        rect(0,0,1024,475,.96f,.96f,.96f,.10f);
+        labelC("TRUCK SHOWROOM",512,455,0.95f,.35f,.35f,.35f);
+        rect(0,475,1024,125,.12f,.13f,.14f,.90f);
     } else {
         for(int i=0;i<24;i++){const float c=.99f-.0035f*i; rect(0,i*19.8f,1024,20,c,c,c);}
         for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
@@ -899,7 +916,7 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
     if(lobbyPage==0){
       if(ux>=800&&uy>=20&&uy<=75){lobbyPage=6;browserPage=0;return;}
       if(ux>=28&&ux<=208&&uy>=20&&uy<=75){lobbyPage=8;return;}
-      if(uy>=475&&uy<=555){
+      if(uy>=448&&uy<=585){
         if(ux<205){lobbyPage=5;}
         else if(ux<420){lobbyPage=2;}
         else if(ux<625){lobbyPage=1;selectedTab=0;}
