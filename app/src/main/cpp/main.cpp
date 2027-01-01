@@ -733,7 +733,7 @@ static void loadGameData(std::string filesPath) {
                 }
                 LOGI("Showroom wheel anchors decoded: %zu",wheelAnchorCount);
                 auto addDetachedWheel=[&](ets1::StaticMesh instance,const std::string& assetName)->bool{
-                    if(pendingLobbyWheelMeshes.size()>=16u){LOGI("Showroom detached wheel instance limit reached");return false;}
+                    if(pendingLobbyWheelMeshes.size()>=16u||mergedComponents>=24u){LOGI("Showroom detached wheel instance/component limit reached");return false;}
                     size_t detachedBytes=0;
                     for(const auto& previous:pendingLobbyWheelMeshes)
                         detachedBytes+=previous.positions.size()*sizeof(float)+previous.normals.size()*sizeof(float)+
@@ -766,7 +766,7 @@ static void loadGameData(std::string filesPath) {
                     return true;
                 };
                 // Keep body-space bounds for diagnostics. A standalone wheel PMG can
-                // contain valid triangles yet still require a PMD node transform before
+                // contain valid triangles yet still require a PMG locator transform before
                 // it belongs on the truck; logging both spaces makes that mismatch visible.
                 float bodyMin[3] = {std::numeric_limits<float>::max(),
                                     std::numeric_limits<float>::max(),
@@ -838,26 +838,14 @@ static void loadGameData(std::string filesPath) {
                         if(assetRear&&!rear)continue;
                         anchors.push_back(&locator);
                     }
-                    const bool hasLeft=std::any_of(wheelMesh.parts.begin(),wheelMesh.parts.end(),
-                        [](const ets1::StaticMeshPart& part){return part.name=="l";});
-                    const bool hasRight=std::any_of(wheelMesh.parts.begin(),wheelMesh.parts.end(),
-                        [](const ets1::StaticMeshPart& part){return part.name=="r";});
-                    const bool hasLeftRightParts=hasLeft&&hasRight;
                     if(anchors.empty()){
                         addDetachedWheel(std::move(wheelMesh),entry.name);
                     }else{
+                        // The PMG "l"/"r" part names can describe the two surface
+                        // groups of one wheel assembly, not separate vehicle-side wheels.
+                        // Preserve the complete wheel and mount one instance per truck locator.
                         for(const auto* anchor:anchors){
-                            ets1::StaticMesh instance;
-                            bool extracted=false;
-                            if(hasLeftRightParts){
-                                // SCS wheel PMGs keep left/right geometry in separate named parts.
-                                const std::string side=anchor->position[0]<0.f?"l":"r";
-                                std::string partError;
-                                extracted=ets1::extractStaticMeshPart(wheelMesh,side,instance,&partError);
-                                if(!extracted)LOGI("Wheel side part %s unavailable in %s: %s",
-                                    side.c_str(),entry.name.c_str(),partError.c_str());
-                            }
-                            if(!extracted)instance=wheelMesh;
+                            ets1::StaticMesh instance=wheelMesh;
                             ets1::setMeshTransformFromLocator(instance,*anchor);
                             if(!addDetachedWheel(std::move(instance),entry.name))break;
                         }
@@ -883,21 +871,13 @@ static void loadGameData(std::string filesPath) {
                         if(!ets1::loadPmgStaticMesh(gameArchive,entry.name,sharedWheel,&sharedError)){
                             LOGI("Shared wheel PMG skipped %s: %s",entry.name.c_str(),sharedError.c_str());continue;
                         }
-                        const bool hasLeft=std::any_of(sharedWheel.parts.begin(),sharedWheel.parts.end(),
-                            [](const ets1::StaticMeshPart& part){return part.name=="l";});
-                        const bool hasRight=std::any_of(sharedWheel.parts.begin(),sharedWheel.parts.end(),
-                            [](const ets1::StaticMeshPart& part){return part.name=="r";});
                         bool addedForAxle=false;
                         for(const auto& locator:pendingLobbyMesh.locators){
                             const bool isFront=locator.name.rfind("wheel_f_",0)==0;
                             const bool isRear=locator.name.rfind("wheel_r_",0)==0;
                             if(locator.componentPieceBase!=0||(front&&!isFront)||(rear&&!isRear)||(!isFront&&!isRear))continue;
-                            ets1::StaticMesh instance;bool extracted=false;
-                            if(hasLeft&&hasRight){
-                                const std::string side=locator.position[0]<0.f?"l":"r";
-                                extracted=ets1::extractStaticMeshPart(sharedWheel,side,instance,&sharedError);
-                            }
-                            if(!extracted)instance=sharedWheel;
+                            // Keep both "l" and "r" PMG surface groups together.
+                            ets1::StaticMesh instance=sharedWheel;
                             ets1::setMeshTransformFromLocator(instance,locator);
                             if(!addDetachedWheel(std::move(instance),entry.name))break;
                             addedForAxle=true;
