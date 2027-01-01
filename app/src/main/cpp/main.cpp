@@ -663,7 +663,54 @@ static void loadGameData(std::string filesPath) {
                          entry.name.c_str(), component.positions.size() / 3, component.indices.size());
                     ets1::appendGameLog(storagePaths, "Showroom component merged: " + entry.name);
                 }
-                LOGI("Showroom merged component count: %zu", mergedComponents);
+                // Wheel meshes are frequently stored as separate PMGs rather than
+                // basename-prefixed siblings. Discover them in the selected truck's
+                // own directory tree and merge them as independent pieces so the
+                // showroom does not render a cab/body with missing wheels.
+                std::unordered_set<std::string> mergedPaths;
+                for (const auto& item : showroomComponentModels)
+                    mergedPaths.insert(normalizedAssetPath(item.first));
+                for (const auto& entry : gameArchive.entries()) {
+                    if (mergedComponents >= 24) break;
+                    const std::string candidate = normalizedAssetPath(entry.name);
+                    const size_t dot = candidate.find_last_of('.');
+                    if (dot == std::string::npos || candidate.substr(dot) != ".pmg") continue;
+                    if (!selectedDir.empty() &&
+                        (candidate.size() <= selectedDir.size() ||
+                         candidate.compare(0, selectedDir.size(), selectedDir) != 0)) continue;
+                    const std::string fileName = candidate.substr(candidate.find_last_of('/') == std::string::npos
+                        ? 0 : candidate.find_last_of('/') + 1);
+                    if (fileName.find("wheel") == std::string::npos &&
+                        fileName.find("tyre") == std::string::npos &&
+                        fileName.find("tire") == std::string::npos &&
+                        fileName.find("rim") == std::string::npos) continue;
+                    if (!mergedPaths.insert(candidate).second) continue;
+                    ets1::StaticMesh wheelMesh;
+                    std::string wheelError;
+                    if (!ets1::loadPmgStaticMesh(gameArchive, entry.name, wheelMesh, &wheelError)) {
+                        LOGI("Showroom wheel PMG skipped %s: %s", entry.name.c_str(), wheelError.c_str());
+                        continue;
+                    }
+                    const size_t currentVertices = pendingLobbyMesh.positions.size() / 3u;
+                    const size_t wheelVertices = wheelMesh.positions.size() / 3u;
+                    if (currentVertices > 65535u || wheelVertices > 65535u - currentVertices) {
+                        LOGI("Showroom wheel PMG skipped (16-bit vertex budget): %s", entry.name.c_str());
+                        continue;
+                    }
+                    uint32_t wheelPieceBase = 0;
+                    for (const auto& section : pendingLobbyMesh.sections)
+                        wheelPieceBase = std::max(wheelPieceBase, section.pieceIndex + 1);
+                    if (!ets1::appendStaticMesh(pendingLobbyMesh, wheelMesh, &wheelError)) {
+                        LOGI("Showroom wheel PMG merge failed %s: %s", entry.name.c_str(), wheelError.c_str());
+                        continue;
+                    }
+                    showroomComponentModels.push_back({entry.name, wheelPieceBase});
+                    ++mergedComponents;
+                    LOGI("Showroom wheel component merged: %s vertices=%zu indices=%zu",
+                         entry.name.c_str(), wheelVertices, wheelMesh.indices.size());
+                    ets1::appendGameLog(storagePaths, "Showroom wheel component merged: " + entry.name);
+                }
+                LOGI("Showroom merged component count (including wheels): %zu", mergedComponents);
             }
             // Inventory companions beside the selected truck model. This does not guess
             // binary PMD/MAT layouts; it records real archive paths for the next parser stage.
