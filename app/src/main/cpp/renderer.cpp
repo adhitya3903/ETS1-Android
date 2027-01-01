@@ -58,7 +58,12 @@ GLuint lobbyMaterialTexture=0;
 std::vector<GLuint> lobbyMaterialTextures;
 GLsizei lobbyIndexCount=0;
 std::vector<StaticMeshSection> lobbySubmeshes;
-struct LobbyDetachedPart { GLuint vertexBuffer=0; GLuint indexBuffer=0; GLsizei indexCount=0; std::vector<StaticMeshSection> sections; };
+struct LobbyDetachedPart {
+    GLuint vertexBuffer=0; GLuint indexBuffer=0; GLsizei indexCount=0;
+    std::vector<StaticMeshSection> sections;
+    std::array<float,16> transform = {1.f,0.f,0.f,0.f, 0.f,1.f,0.f,0.f,
+                                      0.f,0.f,1.f,0.f, 0.f,0.f,0.f,1.f};
+};
 std::vector<LobbyDetachedPart> lobbyDetachedParts;
 float lobbyCenter[3]={0,0,0};
 float lobbyModelScale=1.f;
@@ -207,6 +212,12 @@ void drawLobbyModel(){
     // the body's 16-bit vertex budget.
     for (const auto& part : lobbyDetachedParts) {
         if (!part.vertexBuffer || !part.indexBuffer || part.indexCount <= 0) continue;
+        float partModel[16], partModelView[16], partMvp[16];
+        multiply4(partModel, model, part.transform.data());
+        multiply4(partModelView, view, partModel);
+        multiply4(partMvp, proj, partModelView);
+        glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,partMvp);
+        glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,partModel);
         glBindBuffer(GL_ARRAY_BUFFER, part.vertexBuffer);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, part.indexBuffer);
         glVertexAttribPointer(static_cast<GLuint>(lobbyPosition),3,GL_FLOAT,GL_FALSE,8*sizeof(float),nullptr);
@@ -569,6 +580,7 @@ bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& d
         }
         if (!valid) continue;
         LobbyDetachedPart part;
+        part.transform = mesh.transform;
         glGenBuffers(1,&part.vertexBuffer);
         glBindBuffer(GL_ARRAY_BUFFER,part.vertexBuffer);
         glBufferData(GL_ARRAY_BUFFER,interleaved.size()*sizeof(float),interleaved.data(),GL_STATIC_DRAW);
