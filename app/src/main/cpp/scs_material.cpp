@@ -9,50 +9,95 @@ std::string lower(std::string s){std::transform(s.begin(),s.end(),s.begin(),[](u
 bool safePath(const std::string& p,const char* ext){if(p.empty()||p.size()>4096||p.find('\0')!=std::string::npos||p.find("..")!=std::string::npos)return false;const auto l=lower(p);const std::string e(ext);return l.size()>=e.size()&&l.compare(l.size()-e.size(),e.size(),e)==0;}
 }
 bool parsePmdMaterialReferences(const std::vector<uint8_t>& b,PmdMaterialReferences& out,std::string* error){
- if(b.size()<4||b.size()>64u*1024u*1024u){fail(error,"PMD size is outside supported bounds");return false;}
+ constexpr size_t headerSize=64;
+ if(b.size()<headerSize||b.size()>64u*1024u*1024u){fail(error,"PMD size is outside supported bounds");return false;}
  if(u32le(b,0)!=4u){fail(error,"Unsupported PMD version");return false;}
- PmdMaterialReferences parsed; parsed.version=4;
- // PMD v4 descriptors seen in the field may use different layouts. First try
- // the offset-table interpretation only when its bounds are self-consistent.
- if(b.size()>=64){
-  const uint32_t materialCount=u32le(b,4);
-  const uint32_t tableOffset=u32le(b,56);
-  const uint32_t dataOffset=u32le(b,60);
-  if(materialCount>0&&materialCount<=4096&&tableOffset>=64&&dataOffset>=tableOffset&&
-     static_cast<uint64_t>(tableOffset)+static_cast<uint64_t>(materialCount)*4u<=dataOffset&&dataOffset<=b.size()){
-   parsed.descriptorCount=materialCount; parsed.materialTableOffset=tableOffset; parsed.materialDataOffset=dataOffset;
-   for(size_t i=0;i<parsed.headerFields.size();++i) parsed.headerFields[i]=u32le(b,8+i*4);
-   std::unordered_set<std::string> seen;
-   for(uint32_t i=0;i<materialCount;++i){
-    const uint32_t offset=u32le(b,static_cast<size_t>(tableOffset)+static_cast<size_t>(i)*4u);
-    if(offset<dataOffset||offset>=b.size()) { parsed.materials.clear(); break; }
-    size_t finish=offset;
-    while(finish<b.size()&&b[finish]!=0&&finish-offset<=4096)++finish;
-    if(finish==b.size()||finish-offset>4096) { parsed.materials.clear(); break; }
-    std::string path(reinterpret_cast<const char*>(b.data()+offset),finish-offset);
-    if(!safePath(path,".mat")) { parsed.materials.clear(); break; }
-    if(seen.insert(lower(path)).second) parsed.materials.push_back(std::move(path));
+ // PMD v4 header layout verified against ConverterPIX's packed pmd_header_t:
+ // +04 material count, +08 look count, +12 piece count, +16 variant count,
+ // +20 part count, +24 attribute count, +28 attribute-value stride,
+ // +32 material string-pool size, then six absolute section offsets at +36..+60.
+ const uint32_t materialCount=u32le(b,4), lookCount=u32le(b,8),
+   pieceCount=u32le(b,12), variantCount=u32le(b,16), partCount=u32le(b,20),
+   attribCount=u32le(b,24), attribValueStride=u32le(b,28),
+   materialBlockSize=u32le(b,32), lookOffset=u32le(b,36),
+   variantOffset=u32le(b,40), partAttribOffset=u32le(b,44),
+   attribValueOffset=u32le(b,48), attribOffset=u32le(b,52),
+   materialOffset=u32le(b,56), materialDataOffset=u32le(b,60);
+ (void)pieceCount;
+ if(materialCount>4096||lookCount>4096||variantCount>4096||partCount>4096||attribCount>65536||
+    static_cast<uint64_t>(materialCount)*lookCount>65536u||
+    attribValueStride>16u*1024u*1024u||materialBlockSize>16u*1024u*1024u){
+  fail(error,"PMD v4 header counts exceed supported limits");return false;
+ }
+ const auto section=[&](uint32_t off,uint64_t bytes)->bool{
+  return bytes==0 ? (off==0 || (off>=headerSize&&off<=b.size())) :
+    (off>=headerSize&&static_cast<uint64_t>(off)+bytes<=b.size());
+ };
+ const uint64_t lookBytes=static_cast<uint64_t>(lookCount)*8u;
+ const uint64_t variantBytes=static_cast<uint64_t>(variantCount)*8u;
+ const uint64_t partAttribBytes=static_cast<uint64_t>(partCount)*8u;
+ const uint64_t attribBytes=static_cast<uint64_t>(attribCount)*16u;
+ const uint64_t attribValueBytes=static_cast<uint64_t>(variantCount)*attribValueStride;
+ const uint64_t materialTableCount=static_cast<uint64_t>(lookCount)*materialCount;
+ const uint64_t materialTableBytes=materialTableCount*4u;
+ if(!section(lookOffset,lookBytes)||!section(variantOffset,variantBytes)||
+    !section(partAttribOffset,partAttribBytes)||!section(attribValueOffset,attribValueBytes)||
+    !section(attribOffset,attribBytes)||!section(materialOffset,materialTableBytes)||
+    !section(materialDataOffset,materialBlockSize)){
+  fail(error,"PMD v4 section offsets or sizes are invalid");return false;
+ }
+ if(materialCount==0||lookCount==0||materialTableCount==0||materialBlockSize==0){
+  fail(error,"PMD v4 contains no material look table");return false;
+ }
+ PmdMaterialReferences parsed;
+ parsed.version=4; parsed.lookCount=lookCount; parsed.variantCount=variantCount;
+ parsed.partCount=partCount; parsed.materialsPerLook=materialCount;
+ parsed.descriptorCount=static_cast<uint32_t>(materialTableCount);
+ parsed.materialTableOffset=materialOffset; parsed.materialDataOffset=materialDataOffset;
+ const uint32_t fields[12]={lookCount,pieceCount,variantCount,partCount,attribCount,
+   attribValueStride,materialBlockSize,lookOffset,variantOffset,partAttribOffset,attribValueOffset,attribOffset};
+ for(size_t i=0;i<12;++i) parsed.headerFields[i]=fields[i];
+ const auto readToken=[&](size_t at)->std::string{
+  uint64_t value=static_cast<uint64_t>(u32le(b,at))|
+    (static_cast<uint64_t>(u32le(b,at+4))<<32);
+  static const char alphabet[]="\0" "0123456789" "abcdefghijklmnopqrstuvwxyz" "_";
+  std::string name;
+  while(value){
+   const uint64_t digit=value%38u;
+   if(digit>=38u)return {};
+   name.push_back(alphabet[digit]);
+   value/=38u;
+  }
+  return name;
+ };
+ for(uint32_t i=0;i<lookCount;++i) parsed.lookNames.push_back(readToken(static_cast<size_t>(lookOffset)+i*8u));
+ for(uint32_t i=0;i<variantCount;++i) parsed.variantNames.push_back(readToken(static_cast<size_t>(variantOffset)+i*8u));
+ parsed.materialsByLook.resize(lookCount);
+ std::unordered_set<std::string> allSeen;
+ const uint64_t materialPoolEnd=static_cast<uint64_t>(materialDataOffset)+materialBlockSize;
+ for(uint32_t look=0;look<lookCount;++look){
+  auto& lookMaterials=parsed.materialsByLook[look];
+  std::unordered_set<std::string> lookSeen;
+  for(uint32_t material=0;material<materialCount;++material){
+   const size_t tableAt=static_cast<size_t>(materialOffset)+(static_cast<size_t>(look)*materialCount+material)*4u;
+   const uint32_t pathOffset=u32le(b,tableAt);
+   if(pathOffset<materialDataOffset||pathOffset>=materialPoolEnd){
+    fail(error,"PMD material path offset is outside its declared string pool");return false;
    }
-   if(parsed.materials.empty()) parsed.descriptorCount=0;
+   size_t finish=pathOffset;
+   while(finish<materialPoolEnd&&b[finish]!=0&&finish-pathOffset<=4096)++finish;
+   if(finish>=materialPoolEnd||finish-pathOffset>4096){
+    fail(error,"PMD material path is not terminated inside its string pool");return false;
+   }
+   std::string path(reinterpret_cast<const char*>(b.data()+pathOffset),finish-pathOffset);
+   if(!safePath(path,".mat")){
+    fail(error,"PMD contains an invalid material path");return false;
+   }
+   if(lookSeen.insert(lower(path)).second) lookMaterials.push_back(path);
+   if(allSeen.insert(lower(path)).second) parsed.materials.push_back(path);
   }
  }
- // Compatibility fallback for compact/legacy v4 descriptors: collect bounded
- // NUL-terminated MAT references without pretending they form a decoded node table.
- if(parsed.materials.empty()){
-  std::unordered_set<std::string> seen;
-  for(size_t p=4;p<b.size();){
-   while(p<b.size()&&(b[p]==0||b[p]<0x20||b[p]>0x7e))++p;
-   const size_t begin=p;
-   while(p<b.size()&&b[p]>=0x20&&b[p]<=0x7e)++p;
-   if(p>begin&&p-begin<=4096){
-    std::string token(reinterpret_cast<const char*>(b.data()+begin),p-begin);
-    if(safePath(token,".mat")&&seen.insert(lower(token)).second) parsed.materials.push_back(std::move(token));
-   }
-   if(p==begin)++p;
-  }
- }
- if(parsed.materials.empty()){fail(error,"PMD contains no safe MAT references");return false;}
- if(parsed.descriptorCount==0) parsed.descriptorCount=static_cast<uint32_t>(parsed.materials.size());
+ if(parsed.materials.empty()){fail(error,"PMD contains no material references");return false;}
  out=std::move(parsed);return true;
 }
 bool parseMatTextureReferences(const std::vector<uint8_t>& b,std::vector<std::string>& out,std::string* error){
