@@ -2,6 +2,7 @@
 
 #include <GLES2/gl2.h>
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -55,6 +56,19 @@ DeviceCapabilities detectDeviceCapabilities() {
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
     d.maxTextureSize = static_cast<int>(maxTexture);
 
+    const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    const char* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+    if (renderer) d.glRenderer = renderer;
+    if (vendor) d.glVendor = vendor;
+    std::string rendererLower = d.glRenderer;
+    std::transform(rendererLower.begin(), rendererLower.end(), rendererLower.begin(),
+        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    d.softwareRenderer = rendererLower.find("swiftshader") != std::string::npos ||
+        rendererLower.find("llvmpipe") != std::string::npos ||
+        rendererLower.find("softpipe") != std::string::npos ||
+        rendererLower.find("lavapipe") != std::string::npos ||
+        rendererLower.find("software rasterizer") != std::string::npos;
+
     const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     if (version) {
         const std::string v(version);
@@ -94,6 +108,11 @@ GraphicsSettings makePreset(Preset preset, const DeviceCapabilities& d) {
             s.preset = Preset::Custom; break;
         case Preset::Auto:
         default:
+            // Software GL (common in unaccelerated x86/x64 emulators) can report
+            // generous RAM and texture limits while still being fill-rate bound.
+            // Keep it on Low; ABI alone is not a reliable performance signal.
+            if (d.softwareRenderer || d.maxTextureSize < 2048)
+                return makePreset(Preset::Low, d);
             if (d.memoryClassMb >= 768 && d.hasEs3 && d.maxTextureSize >= 4096)
                 return makePreset(Preset::High, d);
             if (d.memoryClassMb >= 384 && d.maxTextureSize >= 2048)
