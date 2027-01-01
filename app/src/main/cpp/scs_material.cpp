@@ -171,8 +171,7 @@ bool parseMatTextureReferences(const std::vector<uint8_t>& b,std::vector<std::st
       if(safePath(candidate,".tobj")) parsed.push_back(std::move(candidate));
      }
     }
-   }
-  } else if(p==start) ++p;
+   } else if(p==start) ++p;
  }
  { std::unordered_set<std::string> seen; std::vector<std::string> ordered; for (auto& item : parsed) if (seen.insert(lower(item)).second) ordered.push_back(std::move(item)); parsed=std::move(ordered); }
  if(parsed.empty()){fail(error,"No safe .tobj path strings found in MAT");return false;}
