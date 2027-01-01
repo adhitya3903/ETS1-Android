@@ -342,7 +342,7 @@ static std::atomic<bool> loadDone{false};
 static std::atomic<float> loadProgress{0.1f};
 static bool loadStarted = false, uiApplied = false, hasTexture = false, musicStarted = false, musicAttempted = false;
 static std::vector<std::string> pendingEntries;
-struct PendingLobbyTexture { uint32_t pieceIndex = 0; ets1::DecodedTexture decoded; };
+struct PendingLobbyTexture { uint32_t materialIndex = 0; ets1::DecodedTexture decoded; };
 static std::vector<PendingLobbyTexture> pendingLobbyTextures;
 static std::vector<GLuint> lobbyTextures;
 static ets1::DecodedTexture pendingTexture;
@@ -655,7 +655,7 @@ static void loadGameData(std::string filesPath) {
             // truck variants from the same archive directory.
             std::vector<std::pair<std::string, uint32_t>> showroomComponentModels;
             if (hasLobbyMesh) {
-                showroomComponentModels.push_back({lobbyModelPath, 0});
+                showroomComponentModels.push_back({lobbyModelPath, 0, 0});
                 const std::string selectedNormalized = normalizedAssetPath(lobbyModelPath);
                 const size_t selectedSlash = selectedNormalized.find_last_of('/');
                 const size_t selectedDot = selectedNormalized.find_last_of('.');
@@ -696,13 +696,16 @@ static void loadGameData(std::string filesPath) {
                         continue;
                     }
                     uint32_t componentPieceBase = 0;
-                    for (const auto& section : pendingLobbyMesh.sections)
+                    uint32_t componentMaterialBase = 0;
+                    for (const auto& section : pendingLobbyMesh.sections) {
                         componentPieceBase = std::max(componentPieceBase, section.pieceIndex + 1);
+                        componentMaterialBase = std::max(componentMaterialBase, section.materialIndex + 1);
+                    }
                     if (!ets1::appendStaticMesh(pendingLobbyMesh, component, &componentError)) {
                         LOGI("Showroom sibling PMG not merged %s: %s", entry.name.c_str(), componentError.c_str());
                         continue;
                     }
-                    showroomComponentModels.push_back({entry.name, componentPieceBase});
+                    showroomComponentModels.push_back({entry.name, componentPieceBase, componentMaterialBase});
                     ++mergedComponents;
                     LOGI("Showroom sibling PMG merged: %s vertices=%zu indices=%zu",
                          entry.name.c_str(), component.positions.size() / 3, component.indices.size());
@@ -714,7 +717,7 @@ static void loadGameData(std::string filesPath) {
                 // showroom does not render a cab/body with missing wheels.
                 std::unordered_set<std::string> mergedPaths;
                 for (const auto& item : showroomComponentModels)
-                    mergedPaths.insert(normalizedAssetPath(item.first));
+                    mergedPaths.insert(normalizedAssetPath(item.path));
                 size_t wheelAnchorCount=0;
                 for(const auto& locator:pendingLobbyMesh.locators){
                     if(locator.name.rfind("wheel_f_",0)==0||locator.name.rfind("wheel_r_",0)==0){
@@ -740,13 +743,19 @@ static void loadGameData(std::string filesPath) {
                         return false;
                     }
                     uint32_t pieceBase=0;
-                    for(const auto& section:pendingLobbyMesh.sections)pieceBase=std::max(pieceBase,section.pieceIndex+1);
-                    for(const auto& previous:pendingLobbyWheelMeshes)for(const auto& section:previous.sections)
+                    uint32_t materialBase=0;
+                    for(const auto& section:pendingLobbyMesh.sections){
                         pieceBase=std::max(pieceBase,section.pieceIndex+1);
-                    for(auto& section:instance.sections)section.pieceIndex+=pieceBase;
+                        materialBase=std::max(materialBase,section.materialIndex+1);
+                    }
+                    for(const auto& previous:pendingLobbyWheelMeshes)for(const auto& section:previous.sections){
+                        pieceBase=std::max(pieceBase,section.pieceIndex+1);
+                        materialBase=std::max(materialBase,section.materialIndex+1);
+                    }
+                    for(auto& section:instance.sections){section.pieceIndex+=pieceBase;section.materialIndex+=materialBase;}
                     const size_t vertices=instance.positions.size()/3u,indices=instance.indices.size();
                     pendingLobbyWheelMeshes.push_back(std::move(instance));
-                    showroomComponentModels.push_back({assetName,pieceBase});
+                    showroomComponentModels.push_back({assetName,pieceBase,materialBase});
                     ++mergedComponents;
                     LOGI("Showroom detached wheel instance: %s vertices=%zu indices=%zu pieceBase=%u",
                          assetName.c_str(),vertices,indices,pieceBase);
@@ -933,14 +942,15 @@ static void loadGameData(std::string filesPath) {
                 // bind the first supported base DDS for each corresponding PMG piece.
                 pendingLobbyTextures.clear();
                 size_t decodedTextureBytes = 0;
-                constexpr size_t kMaxShowroomMaterials = 12;
-                std::vector<std::pair<std::string, uint32_t>> pmdCandidates;
+                constexpr size_t kMaxShowroomMaterials = 64;
+                struct PmdCandidate { std::string path; uint32_t pieceBase=0; uint32_t materialBase=0; };
+                std::vector<PmdCandidate> pmdCandidates;
                 auto pathStem = [](const std::string& path) {
                     const size_t d = path.find_last_of('.');
                     return normalizedAssetPath(d == std::string::npos ? path : path.substr(0, d));
                 };
                 for (const auto& componentModel : showroomComponentModels) {
-                    const std::string wantedStem = pathStem(componentModel.first);
+                    const std::string wantedStem = pathStem(componentModel.path);
                     for (const auto& entry : gameArchive.entries()) {
                         if (pathStem(entry.name) != wantedStem) continue;
                         const size_t extPos = entry.name.find_last_of('.');
@@ -948,14 +958,15 @@ static void loadGameData(std::string filesPath) {
                         std::string ext = entry.name.substr(extPos);
                         std::transform(ext.begin(), ext.end(), ext.begin(),
                             [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                        if (ext == ".pmd") pmdCandidates.push_back({entry.name, componentModel.second});
+                        if (ext == ".pmd") pmdCandidates.push_back({entry.name, componentModel.pieceBase, componentModel.materialBase});
                     }
                 }
                 bool resolvedAnyMaterial = false;
                 std::vector<uint32_t> visibilityAppliedComponents;
                 for (const auto& pmdCandidate : pmdCandidates) {
-                    const std::string& pmdPath = pmdCandidate.first;
-                    const uint32_t componentPieceBase = pmdCandidate.second;
+                    const std::string& pmdPath = pmdCandidate.path;
+                    const uint32_t componentPieceBase = pmdCandidate.pieceBase;
+                    const uint32_t componentMaterialBase = pmdCandidate.materialBase;
                     std::vector<uint8_t> pmdBytes;
                     ets1::PmdMaterialReferences refs;
                     std::string resolveError;
@@ -1054,7 +1065,7 @@ static void loadGameData(std::string filesPath) {
                             }
                             decodedTextureBytes += decoded.rgba.size();
                             PendingLobbyTexture pending;
-                            pending.pieceIndex = componentPieceBase + static_cast<uint32_t>(materialIndex);
+                            pending.materialIndex = componentMaterialBase + static_cast<uint32_t>(materialIndex);
                             pending.decoded = std::move(decoded);
                             pendingLobbyTextures.push_back(std::move(pending));
                             LOGI("Showroom material[%zu] chain: %s -> %s -> %s -> %s",
@@ -1229,25 +1240,25 @@ static void pollLoading() {
         ets1::setShowroomStatus("TRUCK MODEL NOT FOUND - CHECK BASE.SCS");
     }
     if (!pendingLobbyTextures.empty()) {
-        uint32_t maxPiece = 0;
-        for (const auto& pending : pendingLobbyTextures) maxPiece = std::max(maxPiece, pending.pieceIndex);
-        std::vector<unsigned int> texturesByPiece(static_cast<size_t>(maxPiece) + 1, 0);
+        uint32_t maxMaterial = 0;
+        for (const auto& pending : pendingLobbyTextures) maxMaterial = std::max(maxMaterial, pending.materialIndex);
+        std::vector<unsigned int> texturesByMaterial(static_cast<size_t>(maxMaterial) + 1, 0);
         for (auto& pending : pendingLobbyTextures) {
             std::string error;
             const GLuint texture = ets1::uploadDdsTexture(pending.decoded, &error);
             if (texture != 0) {
-                texturesByPiece[pending.pieceIndex] = texture;
+                texturesByMaterial[pending.materialIndex] = texture;
                 lobbyTextures.push_back(texture);
-                LOGI("Showroom material texture uploaded: piece=%u size=%ux%u",
-                     pending.pieceIndex, pending.decoded.info.width, pending.decoded.info.height);
+                LOGI("Showroom material texture uploaded: material=%u size=%ux%u",
+                     pending.materialIndex, pending.decoded.info.width, pending.decoded.info.height);
             } else {
-                LOGE("Showroom material texture upload failed for piece %u: %s",
-                     pending.pieceIndex, error.c_str());
+                LOGE("Showroom material texture upload failed for material %u: %s",
+                     pending.materialIndex, error.c_str());
             }
             // Retain decoded CPU copies until process shutdown. If Android destroys
             // and recreates the EGL context, pollLoading() can re-upload these maps.
         }
-        ets1::setLobbyMaterialTextures(texturesByPiece);
+        ets1::setLobbyMaterialTextures(texturesByMaterial);
     }
     if (hasTexture) {
         std::string error;
