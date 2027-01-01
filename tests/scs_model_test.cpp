@@ -50,7 +50,26 @@ int main(){
  bool ok=archive.open(path,&error)&&ets1::loadPmgStaticMesh(archive,"vehicle/test/model.pmg",mesh,&error);
  ok=ok&&mesh.positions.size()==9&&mesh.indices.size()==3&&mesh.indices[2]==2&&mesh.positions[3]==1.f&&mesh.sections.size()==1&&mesh.sections[0].firstIndex==0&&mesh.sections[0].indexCount==3&&mesh.sections[0].pieceIndex==0;
  archive.close();std::remove(path);
- if(!ok)std::cerr<<"PMG parser test failed: "<<error<<'\n';
- else std::cout<<"PMG 0x14 static geometry test passed\n";
+ if(ok) {
+   std::vector<uint8_t> legacyModel=model;
+   put32(legacyModel,0,0x506d6711u);
+   const auto legacyZip=makeArchive(legacyModel);
+   char legacyPath[]="/tmp/ets1_pmg_legacy_test_XXXXXX";
+   const int legacyFd=mkstemp(legacyPath);
+   if(legacyFd<0) ok=false;
+   else {
+     close(legacyFd);
+     {std::ofstream out(legacyPath,std::ios::binary);out.write(reinterpret_cast<const char*>(legacyZip.data()),static_cast<std::streamsize>(legacyZip.size()));}
+     ets1::ScsArchive legacyArchive;
+     ets1::StaticMesh legacyMesh;
+     ok=legacyArchive.open(legacyPath,&error)&&
+        ets1::loadPmgStaticMesh(legacyArchive,"vehicle/test/model.pmg",legacyMesh,&error)&&
+        legacyMesh.positions.size()==9&&legacyMesh.indices.size()==3&&legacyMesh.sections.size()==1;
+     legacyArchive.close();
+     std::remove(legacyPath);
+   }
+ }
+ if(!ok)std::cerr<<"PMG parser test failed: "<<error<<'\\n';
+ else std::cout<<"PMG 0x14 and legacy 0x11 static geometry tests passed\\n";
  return ok?0:1;
 }
