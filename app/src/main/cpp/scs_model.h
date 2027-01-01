@@ -16,6 +16,7 @@ struct StaticMeshPart {
     uint32_t pieceCount = 0;
     uint32_t firstLocator = 0;
     uint32_t locatorCount = 0;
+    uint32_t componentPieceBase = 0;
 };
 struct StaticMeshLocator {
     std::string name;
