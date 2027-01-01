@@ -705,15 +705,20 @@ static void loadGameData(std::string filesPath) {
                     const std::string candidate = normalizedAssetPath(entry.name);
                     const size_t dot = candidate.find_last_of('.');
                     if (dot == std::string::npos || candidate.substr(dot) != ".pmg") continue;
-                    if (!selectedDir.empty() &&
-                        (candidate.size() <= selectedDir.size() ||
-                         candidate.compare(0, selectedDir.size(), selectedDir) != 0)) continue;
+                    // A root-level selected PMG has no reliable truck scope. Do not
+                    // accidentally pull wheel meshes from every vehicle in base.scs.
+                    if (selectedDir.empty() || candidate.size() <= selectedDir.size() ||
+                        candidate.compare(0, selectedDir.size(), selectedDir) != 0) continue;
                     const std::string fileName = candidate.substr(candidate.find_last_of('/') == std::string::npos
                         ? 0 : candidate.find_last_of('/') + 1);
                     if (fileName.find("wheel") == std::string::npos &&
                         fileName.find("tyre") == std::string::npos &&
                         fileName.find("tire") == std::string::npos &&
                         fileName.find("rim") == std::string::npos) continue;
+                    // Steering-wheel and spare-wheel assets are not road-wheel
+                    // assemblies; those are either part of the cab or separate options.
+                    if (fileName.find("steer") != std::string::npos ||
+                        fileName.find("spare") != std::string::npos) continue;
                     if (!mergedPaths.insert(candidate).second) continue;
                     ets1::StaticMesh wheelMesh;
                     std::string wheelError;
