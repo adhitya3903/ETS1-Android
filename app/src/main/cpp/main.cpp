@@ -871,6 +871,7 @@ static void loadGameData(std::string filesPath) {
                     }
                 }
                 bool resolvedAnyMaterial = false;
+                std::vector<uint32_t> visibilityAppliedComponents;
                 for (const auto& pmdCandidate : pmdCandidates) {
                     const std::string& pmdPath = pmdCandidate.first;
                     const uint32_t componentPieceBase = pmdCandidate.second;
@@ -904,6 +905,27 @@ static void loadGameData(std::string filesPath) {
                     if (!ets1::parsePmdMaterialReferences(pmdBytes, refs, &resolveError)) {
                         LOGI("Showroom PMD material scan skipped %s: %s", pmdPath.c_str(), resolveError.c_str());
                         continue;
+                    }
+                    if (!refs.variants.empty() && !refs.variants.front().parts.empty() &&
+                        std::find(visibilityAppliedComponents.begin(), visibilityAppliedComponents.end(),
+                                  componentPieceBase) == visibilityAppliedComponents.end()) {
+                        std::vector<bool> visibility;
+                        visibility.reserve(refs.variants.front().parts.size());
+                        for (const auto& part : refs.variants.front().parts) visibility.push_back(part.visible);
+                        std::string visibilityError;
+                        if (ets1::applyPartVisibility(pendingLobbyMesh, componentPieceBase,
+                                                      visibility, &visibilityError)) {
+                            visibilityAppliedComponents.push_back(componentPieceBase);
+                            LOGI("Showroom PMD variant applied: %s componentPieceBase=%u parts=%zu",
+                                 pmdPath.c_str(), componentPieceBase, visibility.size());
+                            ets1::appendGameLog(storagePaths, "PMD variant visibility applied: " +
+                                pmdPath + " parts=" + std::to_string(visibility.size()));
+                        } else {
+                            LOGI("Showroom PMD variant not applied for %s: %s",
+                                 pmdPath.c_str(), visibilityError.c_str());
+                            ets1::appendGameLog(storagePaths, "PMD variant visibility skipped: " +
+                                pmdPath + " reason=" + visibilityError);
+                        }
                     }
                     const size_t defaultLookCount = refs.materialsByLook.empty()
                         ? refs.materials.size() : refs.materialsByLook.front().size();
