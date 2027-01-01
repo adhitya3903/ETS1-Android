@@ -73,7 +73,7 @@ int main() {
        variantRefs.variants[0].parts[0].attributes.size()!=1||
        variantRefs.variants[0].parts[0].attributes[0].name!="visible"||
        variantRefs.variants[0].parts[0].attributes[0].intValue!=0){
-        std::cerr<<"PMD variant test failed: "<<error<<'\\n';return 1;
+        std::cerr<<"PMD variant test failed: "<<error<<'\n';return 1;
     }
 
     const std::string matText =
