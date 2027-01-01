@@ -24,6 +24,7 @@ struct GraphicsSettings {
 
 struct DeviceCapabilities {
     int memoryClassMb = 0; // conservative physical-RAM proxy until Java ActivityManager is added
+    int cpuCores = 1; // online cores visible to the app/emulator guest
     int totalRamMb = 0;
     int maxTextureSize = 0;
     int glMajor = 2;
