@@ -543,6 +543,20 @@ bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& d
     for (size_t partIndex = 0; partIndex < detachedParts.size(); ++partIndex) {
         const auto& mesh = detachedParts[partIndex];
         const size_t count = mesh.positions.size() / 3u;
+        bool transformValid = true;
+        for (float value : mesh.transform)
+            if (!std::isfinite(value) || std::fabs(value) > 1000000.f) transformValid = false;
+        // Column-major affine matrix: reject perspective/projective transforms
+        // in component nodes rather than corrupting the showroom projection.
+        if (std::fabs(mesh.transform[3]) > 1.0e-4f ||
+            std::fabs(mesh.transform[7]) > 1.0e-4f ||
+            std::fabs(mesh.transform[11]) > 1.0e-4f ||
+            std::fabs(mesh.transform[15] - 1.f) > 1.0e-4f) transformValid = false;
+        if (!transformValid) {
+            __android_log_print(ANDROID_LOG_WARN,"ETS1Showroom",
+                "Detached component %zu rejected: invalid affine transform",partIndex);
+            continue;
+        }
         if (count < 3u || count > 65535u || mesh.positions.size() % 3u != 0u ||
             mesh.indices.size() < 3u || mesh.indices.size() % 3u != 0u ||
             mesh.indices.size() > static_cast<size_t>(std::numeric_limits<GLsizei>::max())) {
@@ -581,6 +595,8 @@ bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& d
         if (!valid) continue;
         LobbyDetachedPart part;
         part.transform = mesh.transform;
+        // Do not let an unrelated earlier GL error reject a valid component.
+        while (glGetError() != GL_NO_ERROR) {}
         glGenBuffers(1,&part.vertexBuffer);
         glBindBuffer(GL_ARRAY_BUFFER,part.vertexBuffer);
         glBufferData(GL_ARRAY_BUFFER,interleaved.size()*sizeof(float),interleaved.data(),GL_STATIC_DRAW);
