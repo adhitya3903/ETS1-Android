@@ -639,6 +639,17 @@ static void loadGameData(std::string filesPath) {
                         LOGI("Showroom sibling PMG skipped %s: %s", entry.name.c_str(), componentError.c_str());
                         continue;
                     }
+                    // The showroom renderer currently uploads 16-bit element indices.
+                    // Never let an optional cab/chassis/accessory push the valid body
+                    // beyond that limit and cause the entire truck to be rejected.
+                    const size_t currentVertices = pendingLobbyMesh.positions.size() / 3u;
+                    const size_t componentVertices = component.positions.size() / 3u;
+                    if (currentVertices > 65535u ||
+                        componentVertices > 65535u - currentVertices) {
+                        LOGI("Showroom sibling PMG skipped (16-bit vertex budget): %s current=%zu add=%zu",
+                             entry.name.c_str(), currentVertices, componentVertices);
+                        continue;
+                    }
                     uint32_t componentPieceBase = 0;
                     for (const auto& section : pendingLobbyMesh.sections)
                         componentPieceBase = std::max(componentPieceBase, section.pieceIndex + 1);
