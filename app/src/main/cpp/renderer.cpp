@@ -385,6 +385,22 @@ void setLobbyModel(const StaticMesh& mesh){
     if(mesh.positions.size()<9||mesh.indices.size()<3||mesh.positions.size()%3!=0)return;
 
     const size_t count=mesh.positions.size()/3;
+    if (count > 65535u ||
+        mesh.indices.size() > static_cast<size_t>(std::numeric_limits<GLsizei>::max()) ||
+        mesh.indices.size() % 3u != 0u) {
+        __android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom",
+            "Rejecting mesh: invalid vertex/index count (vertices=%zu indices=%zu)",
+            count, mesh.indices.size());
+        return;
+    }
+    for (uint16_t index : mesh.indices) {
+        if (index >= count) {
+            __android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom",
+                "Rejecting mesh: index %u exceeds vertex count %zu",
+                static_cast<unsigned int>(index), count);
+            return;
+        }
+    }
     std::vector<float> normals=mesh.normals;
     if(normals.size()!=mesh.positions.size()) normals.assign(mesh.positions.size(),0.f);
     std::vector<float> generated(normals.size(),0.f);
@@ -430,8 +446,17 @@ void setLobbyModel(const StaticMesh& mesh){
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,mesh.indices.size()*sizeof(uint16_t),mesh.indices.data(),GL_STATIC_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
     lobbyIndexCount=static_cast<GLsizei>(mesh.indices.size());
-    lobbySubmeshes=mesh.sections;
-    if(lobbySubmeshes.empty()) lobbySubmeshes.push_back({0u,static_cast<uint32_t>(mesh.indices.size()),0u});
+    lobbySubmeshes.clear();
+    for (const auto& section : mesh.sections) {
+        if (section.firstIndex <= mesh.indices.size() &&
+            section.indexCount <= mesh.indices.size() - section.firstIndex &&
+            section.indexCount != 0u) {
+            lobbySubmeshes.push_back(section);
+        }
+    }
+    // A broken material section must not hide otherwise valid truck geometry.
+    if(lobbySubmeshes.empty())
+        lobbySubmeshes.push_back({0u,static_cast<uint32_t>(mesh.indices.size()),0u});
     lobbyModelReady=true;
     __android_log_print(ANDROID_LOG_INFO,"ETS1Showroom","Prepared mesh: vertices=%zu triangles=%zu sections=%zu scale=%.4f",
         count,mesh.indices.size()/3,lobbySubmeshes.size(),lobbyModelScale);
