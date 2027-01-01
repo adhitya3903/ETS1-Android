@@ -208,4 +208,42 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
     }
     return true;
 }
+
+bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::string* error) {
+    const size_t destinationVertices = destination.positions.size() / 3;
+    const size_t sourceVertices = source.positions.size() / 3;
+    if (destination.positions.size() % 3 != 0 || source.positions.size() % 3 != 0 ||
+        destination.normals.size() != destination.positions.size() ||
+        source.normals.size() != source.positions.size() ||
+        destination.texcoords.size() != destinationVertices * 2 ||
+        source.texcoords.size() != sourceVertices * 2 ||
+        destinationVertices + sourceVertices > 65535 ||
+        destination.indices.size() > std::numeric_limits<uint32_t>::max() ||
+        source.indices.size() > std::numeric_limits<uint32_t>::max() - destination.indices.size()) {
+        fail(error, "Cannot merge showroom PMG meshes: incompatible streams or index limit exceeded");
+        return false;
+    }
+    uint32_t pieceBase = 0;
+    for (const auto& section : destination.sections)
+        pieceBase = std::max(pieceBase, section.pieceIndex + 1);
+    const uint32_t indexBase = static_cast<uint32_t>(destination.indices.size());
+    destination.positions.insert(destination.positions.end(), source.positions.begin(), source.positions.end());
+    destination.normals.insert(destination.normals.end(), source.normals.begin(), source.normals.end());
+    destination.texcoords.insert(destination.texcoords.end(), source.texcoords.begin(), source.texcoords.end());
+    destination.indices.reserve(destination.indices.size() + source.indices.size());
+    for (uint16_t index : source.indices)
+        destination.indices.push_back(static_cast<uint16_t>(destinationVertices + index));
+    for (const auto& section : source.sections) {
+        if (section.firstIndex > source.indices.size() ||
+            section.indexCount > source.indices.size() - section.firstIndex ||
+            section.pieceIndex > std::numeric_limits<uint32_t>::max() - pieceBase) {
+            fail(error, "Cannot merge showroom PMG meshes: invalid source section");
+            return false;
+        }
+        destination.sections.push_back({indexBase + section.firstIndex, section.indexCount,
+                                        pieceBase + section.pieceIndex});
+    }
+    return true;
+}
+
 } // namespace ets1
