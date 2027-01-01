@@ -48,7 +48,7 @@ bool appendPiece14(const std::vector<uint8_t>& b,size_t piece,
     const int32_t material=i32(b,piece+16);
     const int32_t pos=i32(b,piece+64),normal=i32(b,piece+68),uv=i32(b,piece+72);
     const int32_t color=i32(b,piece+76),factor=i32(b,piece+80),tangent=i32(b,piece+84);
-    const int32_t boneIndex=i32(b,piece+88),boneWeight=i32(b,piece+92),indices=i32(b,piece+96);
+    const int32_t indices=i32(b,piece+88),boneIndex=i32(b,piece+92),boneWeight=i32(b,piece+96);
     if(edges<3||edges%3!=0||verts<3||verts>1000000)return true;
     if(pos<0){fail(error,"PMG 0x14 piece has no position stream");return false;}
     if(uvWidth<0||uvWidth>4){fail(error,"PMG 0x14 piece has invalid texture-coordinate width");return false;}
