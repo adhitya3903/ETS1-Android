@@ -32,6 +32,7 @@
 #include <ctime>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <csignal>
 #include <cstdlib>
 #include <fcntl.h>
