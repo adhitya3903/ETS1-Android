@@ -110,6 +110,8 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
                  size_t uvPool, size_t uvPoolSize,
                  size_t trianglePool, size_t trianglePoolSize,
                  StaticMesh& mesh, std::string* error, uint32_t pieceIndex) {
+    (void)vertexPool;
+    (void)vertexPoolSize;
     const size_t firstIndex = mesh.indices.size();
     const int32_t edges=i32(b,piece);
     const int32_t verts=i32(b,piece+4);
