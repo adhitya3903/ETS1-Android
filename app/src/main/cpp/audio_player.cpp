@@ -225,9 +225,14 @@ bool prepareUiClickFromBytes(JavaVM* vm, const std::vector<uint8_t>& bytes,
     }
     jobject local=env->NewObject(cls,ctor);
     jstring path=env->NewStringUTF(cacheFile.c_str());
-    env->CallVoidMethod(local,stream,static_cast<jint>(1)); // STREAM_SYSTEM
+    env->CallVoidMethod(local,stream,static_cast<jint>(3)); // STREAM_MUSIC, independent per-player volume
     env->CallVoidMethod(local,setSource,path); env->DeleteLocalRef(path);
-    if(!clearException(env,error,"Could not set click.ogg source")) env->CallVoidMethod(local,prepare);
+    if(clearException(env,error,"Could not set click.ogg source")) {
+        jmethodID release=env->GetMethodID(cls,"release","()V");
+        if(release) env->CallVoidMethod(local,release);
+        env->DeleteLocalRef(local); env->DeleteLocalRef(cls); return false;
+    }
+    env->CallVoidMethod(local,prepare);
     if(clearException(env,error,"Could not decode click.ogg")) {
         jmethodID release=env->GetMethodID(cls,"release","()V");
         if(release) env->CallVoidMethod(local,release);
