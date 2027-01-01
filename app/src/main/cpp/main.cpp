@@ -359,6 +359,8 @@ static bool hasLobbyMesh = false;
 
 // berjalan di thread terpisah: tidak boleh memanggil OpenGL di sini
 static void loadGameData(std::string filesPath) {
+        pendingLobbyMesh.clear();
+        pendingLobbyWheelMeshes.clear();
         const std::string archivePath = storagePaths.baseArchive.empty()
             ? filesPath + "/Metadata/base.scs"
             : storagePaths.baseArchive;
@@ -575,6 +577,9 @@ static void loadGameData(std::string filesPath) {
                         uint64_t score = triangles * 4u + vertices;
                         const std::string normalized = normalizedAssetPath(path);
                         if (normalized.find("wheel") != std::string::npos ||
+                            normalized.find("tyre") != std::string::npos ||
+                            normalized.find("tire") != std::string::npos ||
+                            normalized.find("rim") != std::string::npos ||
                             normalized.find("mirror") != std::string::npos ||
                             normalized.find("interior") != std::string::npos) score /= 4u;
                         LOGI("Showroom %s PMG: %s vertices=%llu triangles=%llu score=%llu",
@@ -763,7 +768,7 @@ static void loadGameData(std::string filesPath) {
                          entry.name.c_str(), wheelVertices, wheelIndices, wheelPieceBase);
                     ets1::appendGameLog(storagePaths, "Showroom detached wheel mesh: " + entry.name);
                 }
-                LOGI("Showroom merged component count (including wheels): %zu", mergedComponents);
+                LOGI("Showroom component candidate count (including detached wheels): %zu", mergedComponents);
             }
             // Inventory companions beside the selected truck model. This does not guess
             // binary PMD/MAT layouts; it records real archive paths for the next parser stage.
