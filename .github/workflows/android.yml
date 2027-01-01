@@ -119,10 +119,11 @@ jobs:
           LEGACY="app/build/outputs/apk/legacyKitkat/debug/Euro-Haul-Simulator-legacyKitkatDebug.apk"
           test -s "$STANDARD"
           test -s "$LEGACY"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$STANDARD" | grep -F "package: name='com.ets1.mobile.port' versionCode='8' versionName='0.1.6'"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$LEGACY" | grep -F "package: name='com.ets1.mobile.port.kitkat' versionCode='5008' versionName='0.1.6-kitkat'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$STANDARD" | grep -E "package: name='com\.ets1\.mobile\.port' versionCode='[0-9]+' versionName='0\.1\.6'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$LEGACY" | grep -E "package: name='com\.ets1\.mobile\.port\.kitkat' versionCode='[0-9]+' versionName='0\.1\.6-kitkat'"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$STANDARD"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$LEGACY"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$STANDARD" | grep -i "08643eb92742840f32e69e21e53a735692455494"
           sha256sum "$STANDARD" "$LEGACY"
 
       - name: Upload standard and KitKat debug APKs

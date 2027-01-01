@@ -22,6 +22,7 @@
 #include "gl_texture.h"
 #include <algorithm>
 #include <chrono>
+#include <random>
 #include <cctype>
 #include <dirent.h>
 #include <unistd.h>
@@ -346,7 +347,7 @@ static std::atomic<bool> loadDone{false};
 static std::atomic<float> loadProgress{0.1f};
 static bool loadStarted = false, uiApplied = false, hasTexture = false, musicStarted = false, musicAttempted = false;
 static std::vector<std::string> pendingEntries;
-struct PendingLobbyTexture { uint32_t materialIndex = 0; ets1::DecodedTexture decoded; };
+struct PendingLobbyTexture { uint32_t materialIndex = 0; ets1::DecodedTexture decoded; std::vector<uint32_t> aliases; };
 static std::vector<PendingLobbyTexture> pendingLobbyTextures;
 static std::vector<GLuint> lobbyTextures;
 static ets1::DecodedTexture pendingTexture;
@@ -376,12 +377,12 @@ static void configureRuntimeBudgets(const ets1::DeviceCapabilities& device) {
         runtimeMaxMusicCandidates = 2u;
     } else if (memoryClass < 1024 || device.maxTextureSize < 4096) {
         runtimeMusicBudgetBytes = 16u * 1024u * 1024u;
-        runtimeTextureBudgetBytes = 12u * 1024u * 1024u;
+        runtimeTextureBudgetBytes = 32u * 1024u * 1024u;
         runtimeDetachedMeshBudgetBytes = 8u * 1024u * 1024u;
         runtimeMaxMusicCandidates = 3u;
     } else {
         runtimeMusicBudgetBytes = 32u * 1024u * 1024u;
-        runtimeTextureBudgetBytes = 24u * 1024u * 1024u;
+        runtimeTextureBudgetBytes = 48u * 1024u * 1024u;
         runtimeDetachedMeshBudgetBytes = 16u * 1024u * 1024u;
         runtimeMaxMusicCandidates = 4u;
     }
@@ -652,7 +653,20 @@ static void loadGameData(std::string filesPath) {
             };
             std::vector<std::string> truckOnlyModels(truckModels.begin(),
                 truckModels.begin() + static_cast<std::ptrdiff_t>(truckCandidateCount));
-            probeModels(truckOnlyModels,"truck");
+            // Truk acak tiap aplikasi dibuka: pilih dari semua .../<merk>/truck.pmg
+            std::vector<std::string> bodies;
+            for (const auto& path : truckOnlyModels) {
+                const std::string n = normalizedAssetPath(path);
+                if (n.size() >= 10 && n.compare(n.size()-10, 10, "/truck.pmg") == 0) bodies.push_back(path);
+            }
+            std::mt19937 rng(static_cast<uint32_t>(
+                std::chrono::system_clock::now().time_since_epoch().count()) ^ std::random_device{}());
+            std::shuffle(bodies.begin(), bodies.end(), rng);
+            for (const auto& path : bodies) {
+                probeModels({path},"truck");
+                if (hasLobbyMesh) break; // kalau gagal decode, coba truk berikutnya
+            }
+            if (!hasLobbyMesh) probeModels(truckOnlyModels,"truck");
             if (!hasLobbyMesh) {
                 LOGE("No truck PMG decoded; trying bounded non-truck PMG fallback");
                 (void)fallbackModels; // sengaja tidak memuat bangunan
@@ -768,7 +782,9 @@ static void loadGameData(std::string filesPath) {
                              locator.name.c_str(),locator.position[0],locator.position[1],locator.position[2],
                              locator.rotation[0],locator.rotation[1],locator.rotation[2],locator.rotation[3]);
                         ets1::appendGameLog(storagePaths,"Wheel locator: "+locator.name+
-                            " pos=("+std::to_string(locator.position[0])+","+std::to_string(locator.position[1])+","+std::to_string(locator.position[2])+")");
+                            " pos=("+std::to_string(locator.position[0])+","+std::to_string(locator.position[1])+","+std::to_string(locator.position[2])+") rot=("+
+                            std::to_string(locator.rotation[0])+","+std::to_string(locator.rotation[1])+","+
+                            std::to_string(locator.rotation[2])+","+std::to_string(locator.rotation[3])+")");
                     }
                 }
                 LOGI("Showroom wheel anchors decoded: %zu",wheelAnchorCount);
@@ -1022,6 +1038,9 @@ static void loadGameData(std::string filesPath) {
                     }
                 }
                 bool resolvedAnyMaterial = false;
+                // Roda kiri/kanan/belakang memakai DDS yang sama: decode sekali saja
+                // supaya budget tekstur tidak habis.
+                std::unordered_map<std::string, size_t> textureByDds;
                 std::vector<uint32_t> visibilityAppliedComponents;
                 for (const auto& pmdCandidate : pmdCandidates) {
                     const std::string& pmdPath = pmdCandidate.path;
@@ -1077,6 +1096,14 @@ static void loadGameData(std::string filesPath) {
                         for (const auto& part : selectedVariant->parts) {
                             visibility.push_back(part.visible);
                             if(part.visible)++visibleParts;
+                        }
+                        // Catat part mana yang tampil, untuk cek komponen truk yang hilang.
+                        for (const auto& meshPart : pendingLobbyMesh.parts) {
+                            if (componentPieceBase != 0 || meshPart.componentPieceBase != 0) continue;
+                            const size_t n = static_cast<size_t>(&meshPart - pendingLobbyMesh.parts.data());
+                            if (n < visibility.size())
+                                ets1::appendGameLog(storagePaths, "PMG part " + meshPart.name +
+                                    (visibility[n] ? " : tampil" : " : disembunyikan"));
                         }
                         std::string visibilityError;
                         bool foundPartTable=false,appliedVisibility=false;
@@ -1147,6 +1174,26 @@ static void loadGameData(std::string filesPath) {
                                 continue;
                             }
                             const std::string ddsPath = resolveAssetPath(tobjPath,ddsReference);
+                            const std::string ddsKey = normalizedAssetPath(ddsPath);
+                            // Bidang bayangan pakai format DDS yang belum didukung:
+                            // sembunyikan daripada digambar sebagai pelat abu-abu.
+                            if (ddsKey.find("/shadow.dds") != std::string::npos) {
+                                const uint32_t slot = componentMaterialBase + static_cast<uint32_t>(materialIndex);
+                                auto& sections = pendingLobbyMesh.sections;
+                                sections.erase(std::remove_if(sections.begin(), sections.end(),
+                                    [slot](const ets1::StaticMeshSection& s){ return s.materialIndex == slot; }),
+                                    sections.end());
+                                materialResolved = true;
+                                break;
+                            }
+                            const auto cached = textureByDds.find(ddsKey);
+                            if (cached != textureByDds.end()) {
+                                pendingLobbyTextures[cached->second].aliases.push_back(
+                                    componentMaterialBase + static_cast<uint32_t>(materialIndex));
+                                materialResolved = true;
+                                resolvedAnyMaterial = true;
+                                break;
+                            }
                             ets1::DecodedTexture decoded;
                             if (!ets1::loadDdsRgba8(gameArchive, ddsPath, decoded, &resolveError)) {
                                 LOGI("Showroom DDS unresolved %s: %s", ddsPath.c_str(), resolveError.c_str());
@@ -1161,6 +1208,7 @@ static void loadGameData(std::string filesPath) {
                             PendingLobbyTexture pending;
                             pending.materialIndex = componentMaterialBase + static_cast<uint32_t>(materialIndex);
                             pending.decoded = std::move(decoded);
+                            textureByDds[ddsKey] = pendingLobbyTextures.size();
                             pendingLobbyTextures.push_back(std::move(pending));
                             LOGI("Showroom material[%zu] chain: %s -> %s -> %s -> %s",
                                  materialIndex, pmdPath.c_str(), matPath.c_str(),
@@ -1176,8 +1224,8 @@ static void loadGameData(std::string filesPath) {
                     }
                     // One PMD describes this selected PMG. Only fall through to a
                     // neighbouring PMD when this one produced no usable material.
-                    if (pendingLobbyTextures.size() >= kMaxShowroomMaterials ||
-                        decodedTextureBytes >= runtimeTextureBudgetBytes) break;
+                    // Budget penuh tidak menghentikan loop: komponen berikutnya
+                    // masih bisa memakai tekstur yang sudah ada di cache.
                 }
                 if (!resolvedAnyMaterial)
                     LOGI("No supported PMD/MAT/TOBJ/DDS material chain for selected showroom mesh");
@@ -1336,13 +1384,17 @@ static void pollLoading() {
     }
     if (!pendingLobbyTextures.empty()) {
         uint32_t maxMaterial = 0;
-        for (const auto& pending : pendingLobbyTextures) maxMaterial = std::max(maxMaterial, pending.materialIndex);
+        for (const auto& pending : pendingLobbyTextures) {
+            maxMaterial = std::max(maxMaterial, pending.materialIndex);
+            for (uint32_t alias : pending.aliases) maxMaterial = std::max(maxMaterial, alias);
+        }
         std::vector<unsigned int> texturesByMaterial(static_cast<size_t>(maxMaterial) + 1, 0);
         for (auto& pending : pendingLobbyTextures) {
             std::string error;
             const GLuint texture = ets1::uploadDdsTexture(pending.decoded, &error);
             if (texture != 0) {
                 texturesByMaterial[pending.materialIndex] = texture;
+                for (uint32_t alias : pending.aliases) texturesByMaterial[alias] = texture;
                 lobbyTextures.push_back(texture);
                 LOGI("Showroom material texture uploaded: material=%u size=%ux%u",
                      pending.materialIndex, pending.decoded.info.width, pending.decoded.info.height);

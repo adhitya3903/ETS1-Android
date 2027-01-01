@@ -44,8 +44,13 @@ GLuint uploadDdsTexture(const DecodedTexture& texture, std::string* error) {
         glBindTexture(GL_TEXTURE_2D, handle);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        // UV model ETS1 bisa di luar 0..1. GLES2 hanya mengizinkan REPEAT
+        // untuk tekstur berukuran pangkat dua.
+        const bool powerOfTwo = (texture.info.width & (texture.info.width - 1u)) == 0 &&
+                                (texture.info.height & (texture.info.height - 1u)) == 0;
+        const GLint wrap = powerOfTwo ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA,
                      static_cast<GLsizei>(texture.info.width),
                      static_cast<GLsizei>(texture.info.height), 0,

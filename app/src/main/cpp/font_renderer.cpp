@@ -75,6 +75,8 @@ bool initTextRenderer(AAssetManager* assets){
  return true;
 }
 bool textRendererReady(){return ready;}
+static float mirrorAxis=-1.f;
+void setTextMirror(float axisY){mirrorAxis=axisY;}
 void drawText(const char* text,float x,float y,float scale,float r,float g,float b){
  if(!ready||!text)return;
  float penX=0.0f;
@@ -90,7 +92,8 @@ void drawText(const char* text,float x,float y,float scale,float r,float g,float
   stbtt_aligned_quad q{};float yy=0.0f;
   stbtt_GetPackedQuad(chars,kAtlasW,kAtlasH,c-kFirst,&penX,&yy,&q,1);
   const float x0=x+q.x0*fontScale, x1=x+q.x1*fontScale;
-  const float y0=y+9.0f*scale+q.y0*fontScale, y1=y+9.0f*scale+q.y1*fontScale;
+  float y0=y+9.0f*scale+q.y0*fontScale, y1=y+9.0f*scale+q.y1*fontScale;
+  if(mirrorAxis>=0.f){y0=2.f*mirrorAxis-y0;y1=2.f*mirrorAxis-y1;}
   const GLfloat glyph[]={x0,y1,q.s0,q.t1,x1,y1,q.s1,q.t1,x0,y0,q.s0,q.t0,x0,y0,q.s0,q.t0,x1,y1,q.s1,q.t1,x1,y0,q.s1,q.t0};
   vertices.insert(vertices.end(),glyph,glyph+24);
  }

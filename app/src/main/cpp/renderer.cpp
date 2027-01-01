@@ -68,6 +68,7 @@ std::vector<LobbyDetachedPart> lobbyDetachedParts;
 float lobbyCenter[3]={0,0,0};
 float lobbyModelScale=1.f;
 float lobbyFloor=-1.5f;
+float lobbyHalfDepth=2.25f;
 float lobbyYaw=0.20f; // updated from a gentle automatic showroom sway
 bool lobbyModelReady=false;
 std::string showroomStatus="SCANNING BASE.SCS FOR TRUCK MODEL";
@@ -103,7 +104,7 @@ void perspective4(float* m,float aspect){
     m[11]=-1.f;m[14]=(2.f*100.f*.1f)/(.1f-100.f);
 }
 void initLobbyModelProgram(){
-    const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUv; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; void main(){vec4 world=uModel*vec4(aPosition,1.0);vNormal=mat3(uModel)*aNormal;vUv=aUv;vReflectFade=1.0-clamp((-world.y-1.5)/1.5,0.0,1.0);gl_Position=uMvp*vec4(aPosition,1.0);}";
+    const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUv; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; void main(){vec4 world=uModel*vec4(aPosition,1.0);vNormal=mat3(uModel)*aNormal;vUv=aUv;vReflectFade=1.0-clamp((-world.y-1.2)/1.2,0.0,1.0);gl_Position=uMvp*vec4(aPosition,1.0);}";
     const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; uniform float uReflection; void main(){vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);float fade=mix(1.0,vReflectFade,uReflection);gl_FragColor=vec4(base.rgb*l,base.a*uAlpha*fade);}";
     GLuint v=glCreateShader(GL_VERTEX_SHADER),f=glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(v,1,&vs,nullptr);glCompileShader(v);
@@ -149,8 +150,9 @@ void drawLobbyModel(bool reflection=false){
     translate4(tr,-lobbyCenter[0],-lobbyCenter[1],-lobbyCenter[2]);
     scale4(s,lobbyModelScale);multiply4(t,s,tr);
     const float elapsed=std::chrono::duration<float>(std::chrono::steady_clock::now()-launchTime).count();
-    // Showroom presentation: gently turn left/right around the front three-quarter view.
-    lobbyYaw=0.20f+0.48f*std::sin(elapsed*0.42f);
+    // Model SCS menghadap -Z, jadi diputar ~180 derajat supaya bagian depan
+    // menghadap kamera (tampak 3/4 seperti versi PC), lalu bergoyang halus.
+    lobbyYaw=3.14159f+0.30f*std::sin(elapsed*0.42f);
     rotateY4(r,lobbyYaw);multiply4(model,r,t);
     if(reflection){
         float mirrorScale[16],mirrorOffset[16],mirror[16],reflected[16];
@@ -159,7 +161,7 @@ void drawLobbyModel(bool reflection=false){
         translate4(mirrorOffset,0.f,2.f*lobbyFloor,0.f);multiply4(mirror,mirrorOffset,mirrorScale);
         multiply4(reflected,mirror,model);std::copy(reflected,reflected+16,model);
     }
-    float camera[16];translate4(camera,0.f,-0.20f,-6.8f);
+    float camera[16];translate4(camera,0.f,-1.15f-lobbyFloor-0.10f*lobbyHalfDepth,-(5.1f+lobbyHalfDepth));
     rotateX4(viewTilt,-0.10f);multiply4(view,camera,viewTilt);
     perspective4(proj,static_cast<float>(screenW)/static_cast<float>(std::max(1,screenH)));
     multiply4(modelView,view,model);multiply4(mvp,proj,modelView);
@@ -378,12 +380,12 @@ void drawLobby(int active){
         for(int band=0;band<22;++band){
             const float f=static_cast<float>(band)/21.f;
             const float c=.995f-.19f*f;
-            rect(0,365.f+band*5.f,1024,5.f,c,c,c,1.f);
+            rect(0,394.f+band*6.2f,1024,6.4f,c,c,c,1.f);
         }
         drawLobbyModel(true);
         drawLobbyModel(false);
-        rect(0,0,1024,475,.96f,.96f,.96f,.10f);
-        for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
+        rect(0,0,1024,530,.96f,.96f,.96f,.10f);
+        for(int i=0;i<14;i++){const float c=.86f+.007f*i; rect(0,530+i*5.f,1024,5,c,c,c);}
     } else {
         for(int i=0;i<24;i++){const float c=.99f-.0035f*i; rect(0,i*19.8f,1024,20,c,c,c);}
         for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
@@ -394,10 +396,15 @@ void drawLobby(int active){
     labelC("SIMULATOR",512,95,1.4f);
     if(lobbyPage==0 && !lobbyModelReady) labelC(showroomStatus.c_str(),512,285,1.05f,.42f,.42f,.42f);
     const char* menu[]={"New Game","Load Game","Options","Credits","Quit Game"};
-    const float cx[]={117,307,510,717,922};
+    const float cx[]={92,283,480,688,908};
     for(int i=0;i<5;i++){
         const bool on=i==active;
-        labelC(menu[i],cx[i],on?491.f:494.f,on?2.1f:1.65f,on?.24f:.97f,on?.24f:.58f,on?.24f:.05f);
+        const float size=on?2.15f:1.75f, y=on?499.f:502.f;
+        // pantulan dulu (dibalik terhadap garis tepat di bawah huruf), lalu teks tebal
+        setTextMirror(520.f);
+        labelC(menu[i],cx[i],y,size,.93f,.80f,.62f);
+        setTextMirror(-1.f);
+        for(float bold : {0.f,0.5f,1.0f}) labelC(menu[i],cx[i]+bold-0.5f,y,size,.97f,.58f,.05f);
     }
 }
 void drawDialog(const char* title){
@@ -413,8 +420,8 @@ void drawPerformanceHud() {
         ? "FPS " + std::to_string(frameStats.fps()) + "  " +
           std::to_string(static_cast<int>(frameStats.averageFrameMs() * 10.0f) / 10.0f) + " MS"
         : "FPS --  MEASURING";
-    rect(824, 8, 190, 24, .08f, .10f, .12f, .88f);
-    label(value.c_str(), 835, 15, .95f, .78f, .91f, .82f);
+    rect(824, 2, 190, 22, .08f, .10f, .12f, .88f);
+    label(value.c_str(), 835, 9, .95f, .78f, .91f, .82f);
 }
 void dropdown(float x,float y,float w,const char* value) {
     rect(x,y,w,26,.20f,.20f,.21f); label(value,x+10,y+8,1.45f);
@@ -561,6 +568,20 @@ bool setLobbyModel(const StaticMesh& mesh){
 }
 bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& detachedParts) {
     if (!setLobbyModel(body)) return false;
+    float boundsMin[3]={std::numeric_limits<float>::max(),std::numeric_limits<float>::max(),std::numeric_limits<float>::max()};
+    float boundsMax[3]={-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max()};
+    const auto addBounds=[&](const StaticMesh& m){
+        const auto& t=m.transform;
+        for(uint16_t index : m.indices){
+            const float* p=&m.positions[static_cast<size_t>(index)*3u];
+            for(int k=0;k<3;++k){
+                const float v=t[k]*p[0]+t[4+k]*p[1]+t[8+k]*p[2]+t[12+k];
+                if(!std::isfinite(v)) continue;
+                boundsMin[k]=std::min(boundsMin[k],v);boundsMax[k]=std::max(boundsMax[k],v);
+            }
+        }
+    };
+    addBounds(body);
     for (size_t partIndex = 0; partIndex < detachedParts.size(); ++partIndex) {
         const auto& mesh = detachedParts[partIndex];
         const size_t count = mesh.positions.size() / 3u;
@@ -635,6 +656,7 @@ bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& d
                section.indexCount<=mesh.indices.size()-section.firstIndex) part.sections.push_back(section);
         if(part.sections.empty()) part.sections.push_back({0u,static_cast<uint32_t>(mesh.indices.size()),0u});
         lobbyDetachedParts.push_back(std::move(part));
+        addBounds(mesh);
         __android_log_print(ANDROID_LOG_INFO,"ETS1Showroom",
             "Detached component %zu uploaded: vertices=%zu triangles=%zu sections=%zu",
             partIndex,count,mesh.indices.size()/3u,lobbyDetachedParts.back().sections.size());
@@ -648,6 +670,13 @@ bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& d
             const float y=m[1]*part.positions[n]+m[5]*part.positions[n+1]+m[9]*part.positions[n+2]+m[13];
             if(std::isfinite(y))lobbyFloor=std::min(lobbyFloor,(y-lobbyCenter[1])*lobbyModelScale);
         }
+    }
+    if(boundsMax[0]>=boundsMin[0]){
+        for(int k=0;k<3;++k)lobbyCenter[k]=(boundsMin[k]+boundsMax[k])*.5f;
+        // Skala berdasarkan tinggi supaya semua merk tampil seukuran seperti di PC.
+        lobbyModelScale=2.4f/std::max(.01f,boundsMax[1]-boundsMin[1]);
+        lobbyFloor=-1.2f;
+        lobbyHalfDepth=(boundsMax[2]-boundsMin[2])*.5f*lobbyModelScale;
     }
     return true;
 }
@@ -950,10 +979,10 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
       // Keep the menu hit area only 1% taller than its current bounds; label size stays unchanged.
       // Keep the original lobby touch target with only a 1% increase.
       if(uy>=447.3f&&uy<=585.7f){
-        if(ux<205){lobbyPage=5;}
-        else if(ux<420){lobbyPage=2;}
-        else if(ux<625){lobbyPage=1;selectedTab=0;}
-        else if(ux<825){lobbyPage=3;}
+        if(ux<188){lobbyPage=5;}
+        else if(ux<382){lobbyPage=2;}
+        else if(ux<584){lobbyPage=1;selectedTab=0;}
+        else if(ux<798){lobbyPage=3;}
         else {lobbyPage=4;}
       }
       return;

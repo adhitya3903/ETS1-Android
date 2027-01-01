@@ -2,7 +2,25 @@ plugins {
     id 'com.android.application'
 }
 
+// Selalu tanda tangani dengan kunci yang sama (di CI maupun di PC).
+def debugKeystore = rootProject.file('.gradle/ets1-debug.keystore')
+debugKeystore.parentFile.mkdirs()
+debugKeystore.bytes = java.util.Base64.mimeDecoder.decode(
+    rootProject.file('signing/debug.keystore.b64').text.trim())
+
+// Naik otomatis tiap build (menit sejak 1970) supaya APK baru bisa menimpa APK lama.
+def buildCode = System.currentTimeMillis().intdiv(60000L) as int
+
 android {
+    signingConfigs {
+        debug {
+            storeFile debugKeystore
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
     namespace 'com.ets1.mobile.port'
     compileSdk 36
     // NDK r25 retains 32-bit API 19 support; 64-bit Android ABIs require API 21+.
@@ -12,7 +30,7 @@ android {
         applicationId 'com.ets1.mobile.port'
         minSdk 23
         targetSdk 36
-        versionCode 8
+        versionCode buildCode
         versionName '0.1.6'
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
@@ -33,7 +51,7 @@ android {
             dimension 'deviceApi'
             minSdk 19
             applicationIdSuffix '.kitkat'
-            versionCode 5008
+            versionCode buildCode
             versionNameSuffix '-kitkat'
             // KitKat supports only 32-bit ABIs. Excluding 64-bit ABIs also
             // avoids the NDK API-21 minimum imposed on 64-bit native targets.
