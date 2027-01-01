@@ -907,14 +907,13 @@ static void pollLoading() {
         const bool uploaded = ets1::setLobbyModel(pendingLobbyMesh);
         if (uploaded) {
             ets1::setShowroomStatus("TRUCK READY");
-            LOGI("Showroom ready: selected=%s vertices=%zu indices=%zu",
-                 lobbyModelPath.c_str(),pendingLobbyMesh.positions.size()/3,
-                 pendingLobbyMesh.indices.size());
+            LOGI("Showroom ready: vertices=%zu indices=%zu",
+                 pendingLobbyMesh.positions.size()/3,pendingLobbyMesh.indices.size());
         } else {
             hasLobbyMesh = false;
             ets1::setShowroomStatus("TRUCK GPU UPLOAD FAILED");
-            LOGE("Showroom decoded %s but GPU upload failed",lobbyModelPath.c_str());
-            ets1::appendGameLog(storagePaths,"SHOWROOM ERROR: GPU upload failed for "+lobbyModelPath);
+            LOGE("Showroom mesh decoded but GPU upload failed");
+            ets1::appendGameLog(storagePaths,"SHOWROOM ERROR: GPU upload failed");
         }
     } else {
         ets1::setShowroomStatus("TRUCK MODEL NOT FOUND - CHECK BASE.SCS");
