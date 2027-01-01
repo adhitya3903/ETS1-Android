@@ -144,8 +144,10 @@ void drawLobbyModel(){
     size_t sectionIndex = 0;
     while (sectionIndex < lobbySubmeshes.size()) {
         const auto& first = lobbySubmeshes[sectionIndex];
-        if (first.indexCount == 0 ||
-            first.firstIndex + first.indexCount > static_cast<uint32_t>(lobbyIndexCount)) {
+        const uint32_t availableIndices = lobbyIndexCount > 0
+            ? static_cast<uint32_t>(lobbyIndexCount) : 0u;
+        if (first.indexCount == 0 || first.firstIndex > availableIndices ||
+            first.indexCount > availableIndices - first.firstIndex) {
             ++sectionIndex;
             continue;
         }
@@ -164,7 +166,8 @@ void drawLobbyModel(){
                 : lobbyMaterialTexture;
             if (next.indexCount == 0 || nextTexture != pieceTexture ||
                 next.firstIndex != firstIndex + indexCount ||
-                next.firstIndex + next.indexCount > static_cast<uint32_t>(lobbyIndexCount))
+                next.firstIndex > availableIndices ||
+                next.indexCount > availableIndices - next.firstIndex)
                 break;
             indexCount += next.indexCount;
             ++sectionIndex;
