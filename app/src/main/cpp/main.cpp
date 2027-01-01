@@ -684,6 +684,22 @@ static void loadGameData(std::string filesPath) {
                 std::unordered_set<std::string> mergedPaths;
                 for (const auto& item : showroomComponentModels)
                     mergedPaths.insert(normalizedAssetPath(item.first));
+                // Keep body-space bounds for diagnostics. A standalone wheel PMG can
+                // contain valid triangles yet still require a PMD node transform before
+                // it belongs on the truck; logging both spaces makes that mismatch visible.
+                float bodyMin[3] = {std::numeric_limits<float>::max(),
+                                    std::numeric_limits<float>::max(),
+                                    std::numeric_limits<float>::max()};
+                float bodyMax[3] = {-std::numeric_limits<float>::max(),
+                                    -std::numeric_limits<float>::max(),
+                                    -std::numeric_limits<float>::max()};
+                for (size_t vertex = 0; vertex + 2 < pendingLobbyMesh.positions.size(); vertex += 3) {
+                    for (size_t axis = 0; axis < 3; ++axis) {
+                        const float value = pendingLobbyMesh.positions[vertex + axis];
+                        bodyMin[axis] = std::min(bodyMin[axis], value);
+                        bodyMax[axis] = std::max(bodyMax[axis], value);
+                    }
+                }
                 for (const auto& entry : gameArchive.entries()) {
                     if (mergedComponents >= 24) break;
                     const std::string candidate = normalizedAssetPath(entry.name);
@@ -705,6 +721,26 @@ static void loadGameData(std::string filesPath) {
                         LOGI("Showroom wheel PMG skipped %s: %s", entry.name.c_str(), wheelError.c_str());
                         continue;
                     }
+                    float wheelMin[3] = {std::numeric_limits<float>::max(),
+                                         std::numeric_limits<float>::max(),
+                                         std::numeric_limits<float>::max()};
+                    float wheelMax[3] = {-std::numeric_limits<float>::max(),
+                                         -std::numeric_limits<float>::max(),
+                                         -std::numeric_limits<float>::max()};
+                    for (size_t vertex = 0; vertex + 2 < wheelMesh.positions.size(); vertex += 3) {
+                        for (size_t axis = 0; axis < 3; ++axis) {
+                            const float value = wheelMesh.positions[vertex + axis];
+                            wheelMin[axis] = std::min(wheelMin[axis], value);
+                            wheelMax[axis] = std::max(wheelMax[axis], value);
+                        }
+                    }
+                    LOGI("Showroom wheel PMG bounds %s: min=(%.3f,%.3f,%.3f) max=(%.3f,%.3f,%.3f) bodyMin=(%.3f,%.3f,%.3f) bodyMax=(%.3f,%.3f,%.3f)",
+                         entry.name.c_str(),
+                         wheelMin[0], wheelMin[1], wheelMin[2], wheelMax[0], wheelMax[1], wheelMax[2],
+                         bodyMin[0], bodyMin[1], bodyMin[2], bodyMax[0], bodyMax[1], bodyMax[2]);
+                    ets1::appendGameLog(storagePaths, "Wheel PMG bounds: " + entry.name +
+                        " min=(" + std::to_string(wheelMin[0]) + "," + std::to_string(wheelMin[1]) + "," + std::to_string(wheelMin[2]) +
+                        ") max=(" + std::to_string(wheelMax[0]) + "," + std::to_string(wheelMax[1]) + "," + std::to_string(wheelMax[2]) + ")");
                     const size_t currentVertices = pendingLobbyMesh.positions.size() / 3u;
                     const size_t wheelVertices = wheelMesh.positions.size() / 3u;
                     if (currentVertices > 65535u || wheelVertices > 65535u - currentVertices) {
