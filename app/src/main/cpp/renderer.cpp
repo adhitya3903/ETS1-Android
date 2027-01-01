@@ -918,8 +918,8 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
       if(ux>=800&&uy>=20&&uy<=75){lobbyPage=6;browserPage=0;return;}
       if(ux>=28&&ux<=208&&uy>=20&&uy<=75){lobbyPage=8;return;}
       // Keep the menu hit area only 1% taller than its current bounds; label size stays unchanged.
-      // A modest 10% taller touch target; button artwork and text scale remain unchanged.
-      if(uy>=441.15f&&uy<=591.85f){
+      // Keep the original lobby touch target with only a 1% increase.
+      if(uy>=447.3f&&uy<=585.7f){
         if(ux<205){lobbyPage=5;}
         else if(ux<420){lobbyPage=2;}
         else if(ux<625){lobbyPage=1;selectedTab=0;}
