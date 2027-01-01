@@ -123,27 +123,35 @@ int main(){
    }
  }
  if(ok) {
-   // Build a separate legacy-layout fixture: its 116-byte header and
-   // 104-byte piece descriptor place geometry after the descriptor table.
-   std::vector<uint8_t> legacyModel(346,0);
+   // PMG 0x11 fixture: verified 116-byte header, part/locator tables,
+   // shared unskinned vertex stride and the legacy hookup string pool.
+   std::vector<uint8_t> legacyModel(420,0);
    put32(legacyModel,0,0x506d6711u);
-   put32(legacyModel,4,1);
-   put32(legacyModel,72,116);
-   put32(legacyModel,92,220); put32(legacyModel,96,60);
-   put32(legacyModel,100,280); put32(legacyModel,104,60);
-   put32(legacyModel,108,340); put32(legacyModel,112,6);
-   const size_t lp=116;
-   put32(legacyModel,lp,3); put32(legacyModel,lp+4,3); put32(legacyModel,lp+12,1);
-   put32(legacyModel,lp+60,0xffffffff); put32(legacyModel,lp+64,220);
-   put32(legacyModel,lp+68,0xffffffff); put32(legacyModel,lp+72,280);
-   put32(legacyModel,lp+76,0xffffffff); put32(legacyModel,lp+80,0xffffffff);
-   put32(legacyModel,lp+84,0xffffffff); put32(legacyModel,lp+88,340);
-   put32(legacyModel,lp+92,0xffffffff); put32(legacyModel,lp+96,0xffffffff); put32(legacyModel,lp+100,0xffffffff);
+   put32(legacyModel,4,1);put32(legacyModel,8,1);put32(legacyModel,16,1);
+   const size_t lpart=116,llocator=140,lp=184,lstrings=288,lgeometry=294,luvpool=354,ltriangles=414;
+   put32(legacyModel,64,lpart);put32(legacyModel,68,llocator);put32(legacyModel,72,lp);
+   put32(legacyModel,76,lstrings);put32(legacyModel,80,6);
+   put32(legacyModel,92,lgeometry);put32(legacyModel,96,60);
+   put32(legacyModel,100,luvpool);put32(legacyModel,104,60);
+   put32(legacyModel,108,ltriangles);put32(legacyModel,112,6);
+   put64(legacyModel,lpart,token38("wheel"));put32(legacyModel,lpart+8,1);put32(legacyModel,lpart+12,0);
+   put32(legacyModel,lpart+16,1);put32(legacyModel,lpart+20,0);
+   put64(legacyModel,llocator,token38("wheel_f_0_0"));
+   const float legacyLocator[8]={-1.f,0.f,0.f,1.f,1.f,0.f,0.f,0.f};
+   for(size_t i=0;i<8;i++){uint32_t bits=0;std::memcpy(&bits,&legacyLocator[i],4);put32(legacyModel,llocator+8+i*4,bits);}
+   put32(legacyModel,llocator+40,0);
+   const char legacyHookup[]="wheel";std::memcpy(legacyModel.data()+lstrings,legacyHookup,sizeof(legacyHookup));
+   put32(legacyModel,lp,3);put32(legacyModel,lp+4,3);put32(legacyModel,lp+12,1);
+   put32(legacyModel,lp+60,0xffffffff);put32(legacyModel,lp+64,lgeometry);
+   put32(legacyModel,lp+68,0xffffffff);put32(legacyModel,lp+72,luvpool);
+   put32(legacyModel,lp+76,0xffffffff);put32(legacyModel,lp+80,0xffffffff);
+   put32(legacyModel,lp+84,0xffffffff);put32(legacyModel,lp+88,ltriangles);
+   put32(legacyModel,lp+92,0xffffffff);put32(legacyModel,lp+96,0xffffffff);put32(legacyModel,lp+100,0xffffffff);
    const float lv[9]={-1.f,0.f,0.f,1.f,0.f,0.f,0.f,1.f,0.f};
-   for(size_t vertex=0;vertex<3;vertex++)for(size_t axis=0;axis<3;axis++){uint32_t bits=0;std::memcpy(&bits,&lv[vertex*3+axis],4);put32(legacyModel,220+vertex*20+axis*4,bits);}
+   for(size_t vertex=0;vertex<3;vertex++)for(size_t axis=0;axis<3;axis++){uint32_t bits=0;std::memcpy(&bits,&lv[vertex*3+axis],4);put32(legacyModel,lgeometry+vertex*20+axis*4,bits);}
    const float luv[6]={0.f,0.f,1.f,0.f,0.5f,1.f};
-   for(size_t vertex=0;vertex<3;vertex++)for(size_t axis=0;axis<2;axis++){uint32_t bits=0;std::memcpy(&bits,&luv[vertex*2+axis],4);put32(legacyModel,280+vertex*20+axis*4,bits);}
-   put16(legacyModel,340,0); put16(legacyModel,342,1); put16(legacyModel,344,2);
+   for(size_t vertex=0;vertex<3;vertex++)for(size_t axis=0;axis<2;axis++){uint32_t bits=0;std::memcpy(&bits,&luv[vertex*2+axis],4);put32(legacyModel,luvpool+vertex*20+axis*4,bits);}
+   put16(legacyModel,ltriangles,0);put16(legacyModel,ltriangles+2,1);put16(legacyModel,ltriangles+4,2);
    const auto legacyZip=makeArchive(legacyModel);
    char legacyPath[]="/tmp/ets1_pmg_legacy_test_XXXXXX";
    const int legacyFd=mkstemp(legacyPath);
@@ -155,7 +163,9 @@ int main(){
      ets1::StaticMesh legacyMesh;
      ok=legacyArchive.open(legacyPath,&error)&&
         ets1::loadPmgStaticMesh(legacyArchive,"vehicle/test/model.pmg",legacyMesh,&error)&&
-        legacyMesh.positions.size()==9&&legacyMesh.indices.size()==3&&legacyMesh.texcoords.size()==6&&legacyMesh.texcoords[2]==1.f&&legacyMesh.texcoords[5]==1.f&&legacyMesh.sections.size()==1;
+        legacyMesh.positions.size()==9&&legacyMesh.indices.size()==3&&legacyMesh.texcoords.size()==6&&legacyMesh.texcoords[2]==1.f&&legacyMesh.texcoords[5]==1.f&&legacyMesh.sections.size()==1&&
+         legacyMesh.parts.size()==1&&legacyMesh.parts[0].name=="wheel"&&
+         legacyMesh.locators.size()==1&&legacyMesh.locators[0].name=="wheel_f_0_0"&&legacyMesh.locators[0].hookup=="wheel";
      legacyArchive.close();
      std::remove(legacyPath);
    }
