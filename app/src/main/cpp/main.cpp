@@ -547,20 +547,13 @@ static void loadGameData(std::string filesPath) {
                 const size_t dot = normalizedName.find_last_of('.');
                 if (dot == std::string::npos || normalizedName.substr(dot) != ".pmg") continue;
                 fallbackModels.push_back(entry.name);
-                if (normalizedName.find("vehicle/truck/") != std::string::npos ||
-                    normalizedName.rfind("vehicle/truck", 0) == 0 ||
-                    normalizedName.find("/truck/") != std::string::npos ||
-                    normalizedName.find("truck") != std::string::npos)
+                // Hanya folder kendaraan: nama "truck" saja juga cocok dengan bangunan dealer.
+                if (normalizedName.find("vehicle/truck/") != std::string::npos &&
+                    normalizedName.find("interior") == std::string::npos &&
+                    normalizedName.find("wheel") == std::string::npos)
                     truckModels.push_back(entry.name);
             }
             const size_t truckCandidateCount = truckModels.size();
-            // Keep non-truck PMGs as a last-resort compatibility fallback only.
-            // They must never outscore a valid truck body just because a building
-            // or map prop happens to contain more triangles.
-            for (const auto& candidate : fallbackModels) {
-                if (std::find(truckModels.begin(), truckModels.end(), candidate) == truckModels.end())
-                    truckModels.push_back(candidate);
-            }
             LOGI("Showroom discovery: PMG candidates=%zu (archive total=%zu)",
                  truckModels.size(), fallbackModels.size());
             ets1::appendGameLog(storagePaths, "Showroom PMG candidates: " +

@@ -67,6 +67,7 @@ struct LobbyDetachedPart {
 std::vector<LobbyDetachedPart> lobbyDetachedParts;
 float lobbyCenter[3]={0,0,0};
 float lobbyModelScale=1.f;
+float lobbyFloor=-1.5f;
 float lobbyYaw=0.20f; // updated from a gentle automatic showroom sway
 bool lobbyModelReady=false;
 std::string showroomStatus="SCANNING BASE.SCS FOR TRUCK MODEL";
@@ -142,6 +143,7 @@ void initLobbyModelProgram(){
     lobbyReflection=glGetUniformLocation(lobbyModelProgram,"uReflection");
 }
 void drawLobbyModel(bool reflection=false){
+    // lobbyFloor = titik terendah model setelah diskalakan
     if(!lobbyModelReady||!lobbyModelProgram||!lobbyVertexBuffer||!lobbyIndexBuffer||lobbyIndexCount<=0)return;
     float t[16],r[16],s[16],tr[16],model[16],view[16],viewTilt[16],proj[16],modelView[16],mvp[16];
     translate4(tr,-lobbyCenter[0],-lobbyCenter[1],-lobbyCenter[2]);
@@ -154,7 +156,7 @@ void drawLobbyModel(bool reflection=false){
         float mirrorScale[16],mirrorOffset[16],mirror[16],reflected[16];
         identity4(mirrorScale);mirrorScale[5]=-1.f;
         // Reflect around the showroom floor plane (truck-local Y ~= -1.5).
-        translate4(mirrorOffset,0.f,-3.f,0.f);multiply4(mirror,mirrorOffset,mirrorScale);
+        translate4(mirrorOffset,0.f,2.f*lobbyFloor,0.f);multiply4(mirror,mirrorOffset,mirrorScale);
         multiply4(reflected,mirror,model);std::copy(reflected,reflected+16,model);
     }
     float camera[16];translate4(camera,0.f,-0.20f,-6.8f);
@@ -380,14 +382,13 @@ void drawLobby(int active){
         drawLobbyModel(true);
         drawLobbyModel(false);
         rect(0,0,1024,475,.96f,.96f,.96f,.10f);
-        labelC("TRUCK SHOWROOM",512,455,0.95f,.35f,.35f,.35f);
-        rect(0,475,1024,125,.12f,.13f,.14f,.90f);
+        for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
     } else {
         for(int i=0;i<24;i++){const float c=.99f-.0035f*i; rect(0,i*19.8f,1024,20,c,c,c);}
         for(int i=0;i<25;i++){const float c=.82f+.007f*i; rect(0,475+i*5.f,1024,5,c,c,c);}
         rect(0,540,1024,60,.91f,.91f,.91f);
     }
-    labelC("EURO TRUCK SIMULATOR",512,42,2.8f,1.f,.60f,0.f);
+    labelC("EURO TRUCK",512,42,2.8f,1.f,.60f,0.f);
     rect(440,88,144,28,.72f,.08f,.10f);
     labelC("SIMULATOR",512,95,1.4f);
     if(lobbyPage==0 && !lobbyModelReady) labelC(showroomStatus.c_str(),512,285,1.05f,.42f,.42f,.42f);
@@ -399,9 +400,9 @@ void drawLobby(int active){
     }
 }
 void drawDialog(const char* title){
-    rect(251,105,522,259,.86f,.86f,.85f);
-    rect(253,107,518,255,1.f,1.f,1.f);
-    labelC(title,512,105,1.8f,.96f,.58f,.08f);
+    rect(251,99,522,283,.86f,.86f,.85f);
+    rect(253,101,518,279,1.f,1.f,1.f);
+    labelC(title,512,102,1.8f,.96f,.58f,.08f);
     rect(272,126,481,218,.36f,.36f,.36f);
     rect(272,126,481,16,.62f,.62f,.62f);
     rect(272,328,481,16,.62f,.62f,.62f);
@@ -519,6 +520,7 @@ bool setLobbyModel(const StaticMesh& mesh){
     for(int k=0;k<3;k++)lobbyCenter[k]=(minV[k]+maxV[k])*.5f;
     const float maxDim=std::max({maxV[0]-minV[0],maxV[1]-minV[1],maxV[2]-minV[2],.01f});
     lobbyModelScale=4.5f/maxDim;
+    lobbyFloor=(minV[1]-lobbyCenter[1])*lobbyModelScale;
     // Clear unrelated earlier GL errors so upload diagnostics identify this mesh.
     while (glGetError() != GL_NO_ERROR) {}
     glGenBuffers(1,&lobbyVertexBuffer);
@@ -706,7 +708,10 @@ void drawScene(const GraphicsSettings& s) {
         return;
     }
     if (!startupFinished || elapsed < 4.3f) {
-        const float progress = std::max(0.0f, std::min(1.0f, startupProgress));
+        float progress = std::max(0.0f, std::min(1.0f, startupProgress));
+        // bar tetap merayap saat satu tahap loading memakan waktu lama
+        if (!startupFinished && progress < .97f)
+            progress += (.97f - progress) * (1.f - std::exp(-std::max(0.f, elapsed - 2.8f) / 25.f));
         const int dots = static_cast<int>(elapsed * 2.5f) % 3 + 1;
         glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
         if (!drawLogo(512,115,290,225)) {
@@ -776,7 +781,7 @@ void drawScene(const GraphicsSettings& s) {
     }
     if (lobbyPage == 2) {
       drawLobby(1);
-      rect(291,82,442,387,.86f,.86f,.85f); rect(293,84,438,383,1.f,1.f,1.f);
+      rect(291,82,442,398,.86f,.86f,.85f); rect(293,84,438,394,1.f,1.f,1.f);
       labelC("Load Game",512,82,1.8f,.96f,.58f,.08f);
       rect(312,103,400,345,.60f,.60f,.60f);
       const size_t pageCount=std::max<size_t>(1,(saveGameSlots.size()+3)/4);
@@ -846,8 +851,8 @@ void drawScene(const GraphicsSettings& s) {
       return;
     }
     drawLobby(2);
-    rect(147,55,733,365,.86f,.86f,.85f);
-    rect(149,57,729,361,1.f,1.f,1.f);
+    rect(147,55,733,377,.86f,.86f,.85f);
+    rect(149,57,729,373,1.f,1.f,1.f);
     labelC("Options",512,54.f+8,1.8f,.96f,.58f,.08f);
     rect(168,82,691,314,.52f,.52f,.52f);
     auto text=[](const char* v,float x,float cy){label(v,x,cy-10.f,1.6f);};
