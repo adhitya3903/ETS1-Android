@@ -655,7 +655,7 @@ static void loadGameData(std::string filesPath) {
             probeModels(truckOnlyModels,"truck");
             if (!hasLobbyMesh) {
                 LOGE("No truck PMG decoded; trying bounded non-truck PMG fallback");
-                probeModels(fallbackModels,"fallback");
+                (void)fallbackModels; // sengaja tidak memuat bangunan
             }
             if (hasLobbyMesh) {
                 LOGI("Lobby PMG selected: %s format=0x%08X vertices=%zu indices=%zu sections=%zu parts=%zu locators=%zu bones=%zu",
@@ -1317,6 +1317,7 @@ static void pollLoading() {
     if (!loadDone) { ets1::setStartupProgress(loadProgress, false); return; }
     if (loadThread.joinable()) loadThread.join();
     ets1::setAssetBrowserData(pendingEntries, assetCatalog);
+    if (pendingLobbyMesh.indices.empty()) hasLobbyMesh = false;
     if (hasLobbyMesh) {
         const bool uploaded = ets1::setLobbyModelParts(pendingLobbyMesh, pendingLobbyWheelMeshes);
         if (uploaded) {
@@ -1331,7 +1332,7 @@ static void pollLoading() {
             ets1::appendGameLog(storagePaths,"SHOWROOM ERROR: GPU upload failed");
         }
     } else {
-        ets1::setShowroomStatus("TRUCK MODEL NOT FOUND - CHECK BASE.SCS");
+        ets1::setShowroomStatus("TRUCK MODEL NOT SUPPORTED YET");
     }
     if (!pendingLobbyTextures.empty()) {
         uint32_t maxMaterial = 0;
@@ -1478,29 +1479,9 @@ void android_main(android_app* app) {
                                            reinterpret_cast<void**>(&source));
         if (ident >= 0 && source) source->process(app, source);
         if (app->destroyRequested) {
-            if (display != EGL_NO_DISPLAY) {
-                for (GLuint texture : lobbyTextures) ets1::destroyGlTexture(texture);
-                lobbyTextures.clear();
-                ets1::setLobbyMaterialTextures({});
-            }
-            if (diagnosticTexture != 0 && display != EGL_NO_DISPLAY) {
-                ets1::destroyGlTexture(diagnosticTexture);
-                diagnosticTexture = 0;
-            }
-            if (loadThread.joinable()) loadThread.join();
-            ets1::stopMusic();
-            musicStarted = false;
-            musicAttempted = false;
-            musicDataReady.store(false,std::memory_order_release);
-            pendingMusicCandidates.clear();
-            pendingLobbyTextures.clear();
-            pendingLobbyMesh.clear();
-            gameArchive.close();
-            destroyEgl();
-            // matikan proses saat Exit supaya tidak ada state lama yang tersisa
-            if (quitting) _exit(0);
-            loadStarted = false; loadDone = false; uiApplied = false; hasTexture = false;
-            return;
+            // state global tidak boleh terbawa ke pembukaan berikutnya
+            ets1::appendGameLog(storagePaths, "Activity destroyed, closing process");
+            _exit(0);
         }
         if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
             const int requestedVsync = graphicsSettings.vsync ? 1 : 0;

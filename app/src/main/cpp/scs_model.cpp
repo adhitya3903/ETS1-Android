@@ -110,7 +110,7 @@ bool appendPiece11(const std::vector<uint8_t>& b,size_t piece,
                    StaticMesh& mesh,std::string* error,uint32_t pieceIndex){
     const size_t firstIndex=mesh.indices.size();
     const int32_t edges=i32(b,piece),verts=i32(b,piece+4);
-    const int32_t uvChannels=i32(b,piece+12);
+    const int32_t material=i32(b,piece+12); // +12 adalah indeks material, bukan jumlah UV
     const int32_t pos=i32(b,piece+56),normal=i32(b,piece+60);
     const int32_t uv=i32(b,piece+64),color=i32(b,piece+68);
     const int32_t factor=i32(b,piece+72),tangent=i32(b,piece+76);
@@ -120,8 +120,18 @@ bool appendPiece11(const std::vector<uint8_t>& b,size_t piece,
     if(pos<0){fail(error,"PMG 0x11 piece has no position stream");return false;}
     if((boneIndex!=-1)!=(boneWeight!=-1)){fail(error,"PMG 0x11 piece has an incomplete skin stream pair");return false;}
     if(boneIndex>=0||anim>=0)return true;
-    if(uvChannels<0||uvChannels>4){fail(error,"PMG 0x11 piece has invalid UV channel count");return false;}
-    const size_t uvWidth=uv>=0?static_cast<size_t>(uvChannels>0?uvChannels:1)*8u:0u;
+    // bidang datar lebar (alas bayangan) tidak digambar sebagai benda padat
+    if(f32(b,piece+48)-f32(b,piece+36)<0.01f&&f32(b,piece+44)-f32(b,piece+32)>1.f)return true;
+    // lebar UV per vertex dihitung dari jarak ke stream warna sesudahnya
+    size_t uvWidth=0u;
+    if(uv>=0){
+        uvWidth=8u;
+        if(color>uv){
+            const size_t gap=static_cast<size_t>(color-uv);
+            const size_t count=static_cast<size_t>(verts);
+            if(gap%count==0&&gap/count>=8u&&gap/count<=32u&&(gap/count)%8u==0)uvWidth=gap/count;
+        }
+    }
     const size_t vertexCount=static_cast<size_t>(verts),triangleBytes=static_cast<size_t>(edges)*2u;
     const size_t oldVertexCount=mesh.positions.size()/3u;
     if(oldVertexCount+vertexCount>65535u){fail(error,"PMG mesh exceeds the 16-bit OpenGL ES 2 index limit");return false;}
@@ -175,7 +185,7 @@ bool appendPiece11(const std::vector<uint8_t>& b,size_t piece,
         }
     }
     const size_t added=mesh.indices.size()-firstIndex;
-    if(added)mesh.sections.push_back({static_cast<uint32_t>(firstIndex),static_cast<uint32_t>(added),pieceIndex,0u});
+    if(added)mesh.sections.push_back({static_cast<uint32_t>(firstIndex),static_cast<uint32_t>(added),pieceIndex,material<0?0u:static_cast<uint32_t>(material)});
     return true;
 }
 bool appendPiece(const std::vector<uint8_t>& b, size_t piece,

@@ -12,7 +12,7 @@
         android:hasCode="false">
         <activity
             android:name="android.app.NativeActivity"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode|density"
             android:exported="true"
             android:screenOrientation="sensorLandscape">
             <meta-data android:name="android.app.lib_name" android:value="ets1" />

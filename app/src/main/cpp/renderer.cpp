@@ -359,6 +359,7 @@ void loadUiPrefsImpl(const std::string& path){
 }
 void label(const char* s,float x,float y,float scale,float r=.96f,float g=.96f,float b=.96f){
     s=tr(s);
+    y-=2.4f*scale; // baseline Poppins lebih rendah, naikkan ke tengah kotak
     if(textRendererReady()){ drawText(s,x,y,scale*1.22f,r,g,b); return; }
     for(;*s;s++,x+=6*scale) glyph(*s,x,y,scale,r,g,b);
 }
@@ -640,6 +641,14 @@ bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& d
     }
     glBindBuffer(GL_ARRAY_BUFFER,0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    // roda lebih rendah dari badan: lantai pantulan harus menyentuh ban
+    for(const auto& part:detachedParts){
+        const auto& m=part.transform;
+        for(size_t n=0;n+2<part.positions.size();n+=3){
+            const float y=m[1]*part.positions[n]+m[5]*part.positions[n+1]+m[9]*part.positions[n+2]+m[13];
+            if(std::isfinite(y))lobbyFloor=std::min(lobbyFloor,(y-lobbyCenter[1])*lobbyModelScale);
+        }
+    }
     return true;
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
