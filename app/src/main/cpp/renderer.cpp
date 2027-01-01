@@ -884,6 +884,8 @@ void drawScene(const GraphicsSettings& s) {
     if(selectedTab==0){
       rect(530,401,158,18,.50f,.50f,.50f); labelC("Apply",609,400,1.6f);
       rect(699,401,159,18,.50f,.50f,.50f); labelC("Defaults",778,400,1.6f);
+    } else if(selectedTab==3) {
+      rect(699,401,159,18,.50f,.50f,.50f); labelC("Defaults",778,400,1.6f);
     }
     rect(226,430,575,20,.30f,.30f,.30f);
     const char* tabs[]={"Display","Keyboard","Controller","Audio","Gameplay"};
@@ -1039,6 +1041,10 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
       else if(box&&uy>=171&&uy<202)s.reverseStereo=!s.reverseStereo;
       else if(box&&uy>=202&&uy<233)s.soundEffectsEnabled=!s.soundEffectsEnabled;
       else if(box&&uy>=233&&uy<265)s.musicEnabled=!s.musicEnabled;
+      else if(ux>=699&&ux<=858&&uy>=397&&uy<=424) {
+        s.effectsVolume=100; s.musicVolume=80; s.reverseStereo=false;
+        s.soundEffectsEnabled=true; s.musicEnabled=true; s.preset=Preset::Custom;
+      }
       return;
     }
     if(selectedTab!=0)return;
