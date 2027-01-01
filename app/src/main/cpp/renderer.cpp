@@ -53,7 +53,7 @@ FrameStats frameStats;
 
 GLuint rectProgram=0;
 GLuint lobbyVertexBuffer=0, lobbyIndexBuffer=0, lobbyModelProgram=0;
-GLint lobbyPosition=-1, lobbyNormal=-1, lobbyUv=-1, lobbyMvp=-1, lobbyModelUniform=-1, lobbySampler=-1, lobbyHasTexture=-1, lobbyAlpha=-1;
+GLint lobbyPosition=-1, lobbyNormal=-1, lobbyUv=-1, lobbyMvp=-1, lobbyModelUniform=-1, lobbySampler=-1, lobbyHasTexture=-1, lobbyAlpha=-1, lobbyReflection=-1;
 GLuint lobbyMaterialTexture=0;
 std::vector<GLuint> lobbyMaterialTextures;
 GLsizei lobbyIndexCount=0;
@@ -102,8 +102,8 @@ void perspective4(float* m,float aspect){
     m[11]=-1.f;m[14]=(2.f*100.f*.1f)/(.1f-100.f);
 }
 void initLobbyModelProgram(){
-    const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUv; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; varying vec2 vUv; void main(){vNormal=mat3(uModel)*aNormal;vUv=aUv;gl_Position=uMvp*vec4(aPosition,1.0);}";
-    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; void main(){vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);gl_FragColor=vec4(base.rgb*l,base.a*uAlpha);}";
+    const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUv; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; void main(){vec4 world=uModel*vec4(aPosition,1.0);vNormal=mat3(uModel)*aNormal;vUv=aUv;vReflectFade=1.0-clamp((-world.y-1.5)/1.5,0.0,1.0);gl_Position=uMvp*vec4(aPosition,1.0);}";
+    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; uniform float uReflection; void main(){vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);float fade=mix(1.0,vReflectFade,uReflection);gl_FragColor=vec4(base.rgb*l,base.a*uAlpha*fade);}";
     GLuint v=glCreateShader(GL_VERTEX_SHADER),f=glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(v,1,&vs,nullptr);glCompileShader(v);
     glShaderSource(f,1,&fs,nullptr);glCompileShader(f);
@@ -139,6 +139,7 @@ void initLobbyModelProgram(){
     lobbyMvp=glGetUniformLocation(lobbyModelProgram,"uMvp");
     lobbyModelUniform=glGetUniformLocation(lobbyModelProgram,"uModel");
     lobbyAlpha=glGetUniformLocation(lobbyModelProgram,"uAlpha");
+    lobbyReflection=glGetUniformLocation(lobbyModelProgram,"uReflection");
 }
 void drawLobbyModel(bool reflection=false){
     if(!lobbyModelReady||!lobbyModelProgram||!lobbyVertexBuffer||!lobbyIndexBuffer||lobbyIndexCount<=0)return;
@@ -162,7 +163,7 @@ void drawLobbyModel(bool reflection=false){
     multiply4(modelView,view,model);multiply4(mvp,proj,modelView);
     glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glClear(GL_DEPTH_BUFFER_BIT);
     if(reflection){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);glFrontFace(GL_CW);}
-    glUseProgram(lobbyModelProgram);glUniform1f(lobbyAlpha,reflection?0.20f:1.f);glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
+    glUseProgram(lobbyModelProgram);glUniform1f(lobbyAlpha,reflection?0.26f:1.f);glUniform1f(lobbyReflection,reflection?1.f:0.f);glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
     glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,model);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(lobbySampler,0);
@@ -249,7 +250,7 @@ void drawLobbyModel(bool reflection=false){
         }
     }
     glDisableVertexAttribArray(static_cast<GLuint>(lobbyPosition));glDisableVertexAttribArray(static_cast<GLuint>(lobbyNormal));glDisableVertexAttribArray(static_cast<GLuint>(lobbyUv));
-    glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glUniform1f(lobbyAlpha,1.f);glUseProgram(0);glDisable(GL_DEPTH_TEST);
+    glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glUniform1f(lobbyAlpha,1.f);glUniform1f(lobbyReflection,0.f);glUseProgram(0);glDisable(GL_DEPTH_TEST);
     if(reflection){glDepthMask(GL_TRUE);glFrontFace(GL_CCW);glDisable(GL_BLEND);}
 }
 void initRectProgram(){
