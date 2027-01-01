@@ -19,4 +19,6 @@ struct StaticMesh {
 };
 bool loadPmgStaticMesh(const ScsArchive& archive, const std::string& path,
                        StaticMesh& mesh, std::string* error = nullptr);
+bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source,
+                      std::string* error = nullptr);
 }
