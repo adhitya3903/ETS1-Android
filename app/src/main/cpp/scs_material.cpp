@@ -120,7 +120,6 @@ bool parsePmdMaterialReferences(const std::vector<uint8_t>& b,PmdMaterialReferen
  const uint64_t materialPoolEnd=static_cast<uint64_t>(materialDataOffset)+materialBlockSize;
  for(uint32_t look=0;look<lookCount;++look){
   auto& lookMaterials=parsed.materialsByLook[look];
-  std::unordered_set<std::string> lookSeen;
   for(uint32_t material=0;material<materialCount;++material){
    const size_t tableAt=static_cast<size_t>(materialOffset)+(static_cast<size_t>(look)*materialCount+material)*4u;
    const uint32_t pathOffset=u32le(b,tableAt);
@@ -136,7 +135,9 @@ bool parsePmdMaterialReferences(const std::vector<uint8_t>& b,PmdMaterialReferen
    if(!safePath(path,".mat")){
     fail(error,"PMD contains an invalid material path");return false;
    }
-   if(lookSeen.insert(lower(path)).second) lookMaterials.push_back(path);
+   // Preserve every slot in a look, including repeated MAT paths: PMG piece
+   // material indices address slots, not a set of unique filenames.
+   lookMaterials.push_back(path);
    if(allSeen.insert(lower(path)).second) parsed.materials.push_back(path);
   }
  }
