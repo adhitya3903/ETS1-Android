@@ -347,6 +347,7 @@ static std::vector<PendingLobbyTexture> pendingLobbyTextures;
 static std::vector<GLuint> lobbyTextures;
 static ets1::DecodedTexture pendingTexture;
 static ets1::StaticMesh pendingLobbyMesh;
+static std::vector<ets1::StaticMesh> pendingLobbyWheelMeshes;
 struct PendingMusicCandidate {
     std::string path;
     std::string extension;
@@ -746,24 +747,21 @@ static void loadGameData(std::string filesPath) {
                     ets1::appendGameLog(storagePaths, "Wheel PMG bounds: " + entry.name +
                         " min=(" + std::to_string(wheelMin[0]) + "," + std::to_string(wheelMin[1]) + "," + std::to_string(wheelMin[2]) +
                         ") max=(" + std::to_string(wheelMax[0]) + "," + std::to_string(wheelMax[1]) + "," + std::to_string(wheelMax[2]) + ")");
-                    const size_t currentVertices = pendingLobbyMesh.positions.size() / 3u;
-                    const size_t wheelVertices = wheelMesh.positions.size() / 3u;
-                    if (currentVertices > 65535u || wheelVertices > 65535u - currentVertices) {
-                        LOGI("Showroom wheel PMG skipped (16-bit vertex budget): %s", entry.name.c_str());
-                        continue;
-                    }
                     uint32_t wheelPieceBase = 0;
                     for (const auto& section : pendingLobbyMesh.sections)
                         wheelPieceBase = std::max(wheelPieceBase, section.pieceIndex + 1);
-                    if (!ets1::appendStaticMesh(pendingLobbyMesh, wheelMesh, &wheelError)) {
-                        LOGI("Showroom wheel PMG merge failed %s: %s", entry.name.c_str(), wheelError.c_str());
-                        continue;
-                    }
+                    for (const auto& previousWheel : pendingLobbyWheelMeshes)
+                        for (const auto& section : previousWheel.sections)
+                            wheelPieceBase = std::max(wheelPieceBase, section.pieceIndex + 1);
+                    for (auto& section : wheelMesh.sections) section.pieceIndex += wheelPieceBase;
+                    const size_t wheelVertices = wheelMesh.positions.size() / 3u;
+                    const size_t wheelIndices = wheelMesh.indices.size();
+                    pendingLobbyWheelMeshes.push_back(std::move(wheelMesh));
                     showroomComponentModels.push_back({entry.name, wheelPieceBase});
                     ++mergedComponents;
-                    LOGI("Showroom wheel component merged: %s vertices=%zu indices=%zu",
-                         entry.name.c_str(), wheelVertices, wheelMesh.indices.size());
-                    ets1::appendGameLog(storagePaths, "Showroom wheel component merged: " + entry.name);
+                    LOGI("Showroom wheel kept as detached mesh: %s vertices=%zu indices=%zu pieceBase=%u",
+                         entry.name.c_str(), wheelVertices, wheelIndices, wheelPieceBase);
+                    ets1::appendGameLog(storagePaths, "Showroom detached wheel mesh: " + entry.name);
                 }
                 LOGI("Showroom merged component count (including wheels): %zu", mergedComponents);
             }
@@ -1026,11 +1024,12 @@ static void pollLoading() {
     if (loadThread.joinable()) loadThread.join();
     ets1::setAssetBrowserData(pendingEntries, assetCatalog);
     if (hasLobbyMesh) {
-        const bool uploaded = ets1::setLobbyModel(pendingLobbyMesh);
+        const bool uploaded = ets1::setLobbyModelParts(pendingLobbyMesh, pendingLobbyWheelMeshes);
         if (uploaded) {
             ets1::setShowroomStatus("TRUCK READY");
-            LOGI("Showroom ready: vertices=%zu indices=%zu",
-                 pendingLobbyMesh.positions.size()/3,pendingLobbyMesh.indices.size());
+            LOGI("Showroom ready: bodyVertices=%zu bodyIndices=%zu detachedWheelMeshes=%zu",
+                 pendingLobbyMesh.positions.size()/3,pendingLobbyMesh.indices.size(),pendingLobbyWheelMeshes.size());
+            ets1::appendGameLog(storagePaths, "Showroom detached wheel mesh count: " + std::to_string(pendingLobbyWheelMeshes.size()));
         } else {
             hasLobbyMesh = false;
             ets1::setShowroomStatus("TRUCK GPU UPLOAD FAILED");
