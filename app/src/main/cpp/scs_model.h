@@ -41,8 +41,8 @@ struct StaticMesh {
     std::vector<StaticMeshPart> parts;
     std::vector<StaticMeshLocator> locators;
     std::vector<StaticMeshBone> bones;
-    // Component-local to truck-root transform. PMG geometry defaults to identity;
-    // PMD node decoding can populate this without changing renderer ownership.
+    // Component-local to truck-root transform. PMG locator transforms populate
+    // detached components while renderer ownership remains independent.
     std::array<float,16> transform = {1.f,0.f,0.f,0.f, 0.f,1.f,0.f,0.f,
                                       0.f,0.f,1.f,0.f, 0.f,0.f,0.f,1.f};
     void clear() {
