@@ -12,6 +12,8 @@
 namespace {
 void put16(std::vector<uint8_t>& b,size_t p,uint16_t v){b[p]=v&255;b[p+1]=(v>>8)&255;}
 void put32(std::vector<uint8_t>& b,size_t p,uint32_t v){for(int i=0;i<4;i++)b[p+i]=(v>>(i*8))&255;}
+void put64(std::vector<uint8_t>& b,size_t p,uint64_t v){for(int i=0;i<8;i++)b[p+i]=static_cast<uint8_t>(v>>(i*8));}
+uint64_t token38(const std::string& s){uint64_t value=0,multiplier=1;for(char c:s){uint64_t digit=c>='0'&&c<='9'?static_cast<uint64_t>(c-'0'+1):c>='a'&&c<='z'?static_cast<uint64_t>(c-'a'+11):c=='_'?37u:0u;value+=digit*multiplier;multiplier*=38u;}return value;}
 void append16(std::vector<uint8_t>& b,uint16_t v){b.push_back(v&255);b.push_back((v>>8)&255);}
 void append32(std::vector<uint8_t>& b,uint32_t v){for(int i=0;i<4;i++)b.push_back((v>>(i*8))&255);}
 std::vector<uint8_t> makeArchive(const std::vector<uint8_t>& model){
@@ -38,8 +40,7 @@ int main(){
  put32(model,p+60,0xffffffff);put32(model,p+64,204);
  put32(model,p+68,0xffffffff);put32(model,p+72,0xffffffff);
  put32(model,p+76,0xffffffff);put32(model,p+80,0xffffffff);
- put32(model,p+84,0xffffffff);put32(model,p+88,240);
- put32(model,p+92,0xffffffff);put32(model,p+96,0xffffffff);
+ put32(model,p+84,0xffffffff);put32(model,p+88,0xffffffff);put32(model,p+92,0xffffffff);put32(model,p+96,240);
  const float v[9]={-1.f,0.f,0.f,1.f,0.f,0.f,0.f,1.f,0.f};
  for(size_t i=0;i<9;i++){uint32_t bits=0;std::memcpy(&bits,&v[i],4);put32(model,204+i*4,bits);}
  put16(model,240,0);put16(model,242,1);put16(model,244,2);
@@ -50,6 +51,48 @@ int main(){
  bool ok=archive.open(path,&error)&&ets1::loadPmgStaticMesh(archive,"vehicle/test/model.pmg",mesh,&error);
  ok=ok&&mesh.positions.size()==9&&mesh.indices.size()==3&&mesh.indices[2]==2&&mesh.positions[3]==1.f&&mesh.sections.size()==1&&mesh.sections[0].firstIndex==0&&mesh.sections[0].indexCount==3&&mesh.sections[0].pieceIndex==0;
  archive.close();std::remove(path);
+ if(ok) {
+   // PMG 0x14 metadata fixture: one named part, one named locator and
+   // interleaved position/normal streams with a hookup string.
+   const size_t partAt=104, locatorAt=128, pieceAt=172, stringAt=272, vertexAt=278, indexAt=350;
+   std::vector<uint8_t> metadataModel(indexAt+6,0);
+   put32(metadataModel,0,0x506d6714);put32(metadataModel,4,1);put32(metadataModel,8,1);
+   put32(metadataModel,20,1);put32(metadataModel,68,partAt);put32(metadataModel,72,locatorAt);
+   put32(metadataModel,76,pieceAt);put32(metadataModel,80,stringAt);put32(metadataModel,84,6);
+   put32(metadataModel,88,vertexAt);put32(metadataModel,92,72);put32(metadataModel,96,indexAt);put32(metadataModel,100,6);
+   put64(metadataModel,partAt,token38("wheel"));put32(metadataModel,partAt+8,1);put32(metadataModel,partAt+12,0);
+   put32(metadataModel,partAt+16,1);put32(metadataModel,partAt+20,0);
+   put64(metadataModel,locatorAt,token38("wheel_left"));
+   const float locatorValues[8]={-1.f,0.f,0.f,1.f,0.f,0.f,0.f,1.f};
+   for(size_t i=0;i<8;i++){uint32_t bits=0;std::memcpy(&bits,&locatorValues[i],4);put32(metadataModel,locatorAt+8+i*4,bits);}
+   put32(metadataModel,locatorAt+40,0);
+   const char hookup[]="wheel";std::memcpy(metadataModel.data()+stringAt,hookup,sizeof(hookup));
+   put32(metadataModel,pieceAt,3);put32(metadataModel,pieceAt+4,3);put32(metadataModel,pieceAt+12,0);
+   put32(metadataModel,pieceAt+64,vertexAt);put32(metadataModel,pieceAt+68,vertexAt+12);
+   put32(metadataModel,pieceAt+72,0xffffffff);put32(metadataModel,pieceAt+76,0xffffffff);
+   put32(metadataModel,pieceAt+80,0xffffffff);put32(metadataModel,pieceAt+84,0xffffffff);
+   put32(metadataModel,pieceAt+88,0xffffffff);put32(metadataModel,pieceAt+92,0xffffffff);put32(metadataModel,pieceAt+96,indexAt);
+   const float interleaved[18]={-1.f,0.f,0.f,0.f,0.f,1.f, 1.f,0.f,0.f,0.f,0.f,1.f, 0.f,1.f,0.f,0.f,0.f,1.f};
+   for(size_t i=0;i<18;i++){uint32_t bits=0;std::memcpy(&bits,&interleaved[i],4);put32(metadataModel,vertexAt+i*4,bits);}
+   put16(metadataModel,indexAt,0);put16(metadataModel,indexAt+2,1);put16(metadataModel,indexAt+4,2);
+   const auto metadataZip=makeArchive(metadataModel);
+   char metadataPath[]="/tmp/ets1_pmg_metadata_test_XXXXXX";
+   const int metadataFd=mkstemp(metadataPath);
+   if(metadataFd<0)ok=false;
+   else{
+     close(metadataFd);
+     {std::ofstream out(metadataPath,std::ios::binary);out.write(reinterpret_cast<const char*>(metadataZip.data()),static_cast<std::streamsize>(metadataZip.size()));}
+     ets1::ScsArchive metadataArchive;ets1::StaticMesh metadataMesh;std::string metadataError;
+     ok=metadataArchive.open(metadataPath,&metadataError)&&
+        ets1::loadPmgStaticMesh(metadataArchive,"vehicle/test/model.pmg",metadataMesh,&metadataError)&&
+        metadataMesh.positions.size()==9&&metadataMesh.normals.size()==9&&metadataMesh.normals[5]==1.f&&
+        metadataMesh.parts.size()==1&&metadataMesh.parts[0].name=="wheel"&&metadataMesh.parts[0].pieceCount==1&&
+        metadataMesh.locators.size()==1&&metadataMesh.locators[0].name=="wheel_left"&&
+        metadataMesh.locators[0].hookup=="wheel"&&metadataMesh.locators[0].position[0]==-1.f;
+     if(!ok)error=metadataError;
+     metadataArchive.close();std::remove(metadataPath);
+   }
+ }
  if(ok) {
    // Reject NaN coordinates before they can poison showroom bounds or GPU buffers.
    std::vector<uint8_t> invalidModel=model;
