@@ -827,8 +827,11 @@ static void loadGameData(std::string filesPath) {
                         if(assetRear&&!rear)continue;
                         anchors.push_back(&locator);
                     }
-                    const bool hasLeftRightParts=std::any_of(wheelMesh.parts.begin(),wheelMesh.parts.end(),
-                        [](const ets1::StaticMeshPart& part){return part.name=="l"||part.name=="r";});
+                    const bool hasLeft=std::any_of(wheelMesh.parts.begin(),wheelMesh.parts.end(),
+                        [](const ets1::StaticMeshPart& part){return part.name=="l";});
+                    const bool hasRight=std::any_of(wheelMesh.parts.begin(),wheelMesh.parts.end(),
+                        [](const ets1::StaticMeshPart& part){return part.name=="r";});
+                    const bool hasLeftRightParts=hasLeft&&hasRight;
                     if(anchors.empty()){
                         addDetachedWheel(std::move(wheelMesh),entry.name);
                     }else{
