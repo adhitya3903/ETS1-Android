@@ -315,6 +315,44 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
     return true;
 }
 
+bool applyPartVisibility(StaticMesh& mesh,uint32_t componentPieceBase,
+                         const std::vector<bool>& partVisibility,std::string* error){
+    std::vector<const StaticMeshPart*> componentParts;
+    for(const auto& part:mesh.parts)if(part.componentPieceBase==componentPieceBase)componentParts.push_back(&part);
+    if(componentParts.size()!=partVisibility.size()){
+        fail(error,"PMD variant part count does not match its PMG component part table");
+        return false;
+    }
+    std::vector<std::pair<uint32_t,uint32_t>> hiddenRanges;
+    for(size_t i=0;i<componentParts.size();++i){
+        const auto& part=*componentParts[i];
+        if(static_cast<uint64_t>(part.firstPiece)+part.pieceCount>std::numeric_limits<uint32_t>::max()){
+            fail(error,"PMG part piece range overflows");
+            return false;
+        }
+        if(!partVisibility[i]&&part.pieceCount)hiddenRanges.push_back({part.firstPiece,part.firstPiece+part.pieceCount});
+    }
+    if(hiddenRanges.empty())return true;
+    std::vector<uint16_t> filteredIndices;
+    std::vector<StaticMeshSection> filteredSections;
+    filteredIndices.reserve(mesh.indices.size());filteredSections.reserve(mesh.sections.size());
+    for(const auto& section:mesh.sections){
+        if(section.firstIndex>mesh.indices.size()||section.indexCount>mesh.indices.size()-section.firstIndex){
+            fail(error,"Showroom mesh contains an invalid section while applying PMD visibility");
+            return false;
+        }
+        bool hidden=false;
+        for(const auto& range:hiddenRanges)if(section.pieceIndex>=range.first&&section.pieceIndex<range.second){hidden=true;break;}
+        if(hidden)continue;
+        const uint32_t first=static_cast<uint32_t>(filteredIndices.size());
+        filteredIndices.insert(filteredIndices.end(),mesh.indices.begin()+section.firstIndex,
+                               mesh.indices.begin()+section.firstIndex+section.indexCount);
+        filteredSections.push_back({first,section.indexCount,section.pieceIndex});
+    }
+    mesh.indices=std::move(filteredIndices);mesh.sections=std::move(filteredSections);
+    return true;
+}
+
 bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::string* error) {
     const size_t destinationVertices = destination.positions.size() / 3;
     const size_t sourceVertices = source.positions.size() / 3;
@@ -367,6 +405,9 @@ bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::st
     destination.texcoords.reserve(destination.texcoords.size() + source.texcoords.size());
     destination.indices.reserve(destination.indices.size() + source.indices.size());
     destination.sections.reserve(destination.sections.size() + source.sections.size());
+    destination.parts.reserve(destination.parts.size()+source.parts.size());
+    destination.locators.reserve(destination.locators.size()+source.locators.size());
+    destination.bones.reserve(destination.bones.size()+source.bones.size());
     destination.positions.insert(destination.positions.end(), source.positions.begin(), source.positions.end());
     destination.normals.insert(destination.normals.end(), source.normals.begin(), source.normals.end());
     destination.texcoords.insert(destination.texcoords.end(), source.texcoords.begin(), source.texcoords.end());
@@ -376,6 +417,17 @@ bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::st
         destination.sections.push_back({indexBase + section.firstIndex, section.indexCount,
                                         pieceBase + section.pieceIndex});
     }
+    const uint32_t locatorBase=static_cast<uint32_t>(destination.locators.size());
+    for(auto part:source.parts){
+        if(part.firstPiece>std::numeric_limits<uint32_t>::max()-pieceBase||
+           part.firstLocator>std::numeric_limits<uint32_t>::max()-locatorBase){
+            fail(error,"Cannot merge PMG metadata: part reference overflows");return false;
+        }
+        part.firstPiece+=pieceBase;part.firstLocator+=locatorBase;part.componentPieceBase=pieceBase;
+        destination.parts.push_back(std::move(part));
+    }
+    destination.locators.insert(destination.locators.end(),source.locators.begin(),source.locators.end());
+    destination.bones.insert(destination.bones.end(),source.bones.begin(),source.bones.end());
     return true;
 }
 
