@@ -13,7 +13,7 @@ void resizeRenderer(int width, int height);
 void drawFrame(const GraphicsSettings& settings);
 void handleTouch(float x, float y, int action, GraphicsSettings& settings);
 void setDiagnosticTexture(unsigned int texture);
-void setLobbyModel(const StaticMesh& mesh);
+bool setLobbyModel(const StaticMesh& mesh);
 void setShowroomStatus(const std::string& status);
 void setLobbyMaterialTexture(unsigned int texture);
 void setLobbyMaterialTextures(const std::vector<unsigned int>& texturesByPiece);
