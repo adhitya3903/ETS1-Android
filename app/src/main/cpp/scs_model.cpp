@@ -398,6 +398,19 @@ bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::st
         }
     }
 
+    const uint32_t locatorBase=static_cast<uint32_t>(destination.locators.size());
+    for(const auto& part:source.parts){
+        if(part.firstPiece>std::numeric_limits<uint32_t>::max()-pieceBase||
+           part.firstLocator>std::numeric_limits<uint32_t>::max()-locatorBase){
+            fail(error,"Cannot merge PMG metadata: part reference overflows");return false;
+        }
+    }
+    if(source.parts.size()>std::numeric_limits<uint32_t>::max()-destination.parts.size()||
+       source.locators.size()>std::numeric_limits<uint32_t>::max()-destination.locators.size()||
+       source.bones.size()>std::numeric_limits<uint32_t>::max()-destination.bones.size()){
+        fail(error,"Cannot merge PMG metadata: metadata count overflows");return false;
+    }
+
     // Reserve all streams only after validation, then append without further
     // capacity changes. The destination remains logically unchanged on reject.
     destination.positions.reserve(destination.positions.size() + source.positions.size());
@@ -417,12 +430,7 @@ bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::st
         destination.sections.push_back({indexBase + section.firstIndex, section.indexCount,
                                         pieceBase + section.pieceIndex});
     }
-    const uint32_t locatorBase=static_cast<uint32_t>(destination.locators.size());
     for(auto part:source.parts){
-        if(part.firstPiece>std::numeric_limits<uint32_t>::max()-pieceBase||
-           part.firstLocator>std::numeric_limits<uint32_t>::max()-locatorBase){
-            fail(error,"Cannot merge PMG metadata: part reference overflows");return false;
-        }
         part.firstPiece+=pieceBase;part.firstLocator+=locatorBase;part.componentPieceBase=pieceBase;
         destination.parts.push_back(std::move(part));
     }
