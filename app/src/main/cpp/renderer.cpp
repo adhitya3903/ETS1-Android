@@ -867,12 +867,11 @@ void drawScene(const GraphicsSettings& s) {
       text("Texture quality",214,280); drop(443,280,190,s.textureQuality>=2?"High":s.textureQuality?"Normal":"Low");
       text("Anisotropic filtering",214,311); slide(311,.5f);
     } else if(selectedTab==3){
-      text("Master volume",214,123); slide(123,s.masterVolume/100.f);
+      text("Sound effects volume",214,123); slide(123,s.effectsVolume/100.f);
       text("Music volume",214,155); slide(155,s.musicVolume/100.f);
-      text("Effects volume",214,186); slide(186,s.effectsVolume/100.f);
-      text("Reverse stereo",214,217); check(217,s.reverseStereo);
-      text("Sound effects",214,248); check(248,s.soundEffectsEnabled);
-      text("Music",214,280); check(280,s.musicEnabled);
+      text("Reverse stereo",214,186); check(186,s.reverseStereo);
+      text("Sound effects",214,217); check(217,s.soundEffectsEnabled);
+      text("Music",214,248); check(248,s.musicEnabled);
     } else if(selectedTab==4){
       const char* names[]={"Language","Transmission","Gauges","Interior mirrors","Fatigue simulation","Tutorial"};
       for(int i=0;i<6;i++){text(names[i],214,123+i*31.f); drop(443,123+i*31.f,190,GP[i][gp[i]]);}
@@ -918,9 +917,8 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
         (action == 0 || action == 2 || action == 1)) {
         const bool onTrack = ux >= 443.f && ux <= 804.f;
         int* target = nullptr;
-        if (uy >= 108.f && uy < 139.f) target = &s.masterVolume;
+        if (uy >= 108.f && uy < 139.f) target = &s.effectsVolume;
         else if (uy >= 139.f && uy < 171.f) target = &s.musicVolume;
-        else if (uy >= 171.f && uy < 202.f) target = &s.effectsVolume;
         if (onTrack && target) {
             *target = std::max(0, std::min(100,
                 static_cast<int>(std::lround((ux - 453.f) / 341.f * 100.f))));
@@ -1036,12 +1034,11 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
     if(selectedTab==3){
       const int vol=std::max(0,std::min(100,(int)((ux-453)/341*100)));
       const bool bar=ux>=443&&ux<=804, box=ux>=435&&ux<=480;
-      if(bar&&uy>=108&&uy<139)s.masterVolume=vol;
+      if(bar&&uy>=108&&uy<139)s.effectsVolume=vol;
       else if(bar&&uy>=139&&uy<171)s.musicVolume=vol;
-      else if(bar&&uy>=171&&uy<202)s.effectsVolume=vol;
-      else if(box&&uy>=202&&uy<233)s.reverseStereo=!s.reverseStereo;
-      else if(box&&uy>=233&&uy<264)s.soundEffectsEnabled=!s.soundEffectsEnabled;
-      else if(box&&uy>=264&&uy<296)s.musicEnabled=!s.musicEnabled;
+      else if(box&&uy>=171&&uy<202)s.reverseStereo=!s.reverseStereo;
+      else if(box&&uy>=202&&uy<233)s.soundEffectsEnabled=!s.soundEffectsEnabled;
+      else if(box&&uy>=233&&uy<265)s.musicEnabled=!s.musicEnabled;
       return;
     }
     if(selectedTab!=0)return;
