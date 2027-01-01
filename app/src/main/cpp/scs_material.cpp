@@ -159,12 +159,15 @@ bool parseMatTextureReferences(const std::vector<uint8_t>& b,std::vector<std::st
    std::string token(reinterpret_cast<const char*>(b.data()+start),p-start);
    const std::string tokenLower=lower(token);
    const size_t suffix=tokenLower.find(".tobj");
-   if(suffix!=std::string::npos){
-    const size_t firstSlash=token.find_first_of("/\\");
-    if(firstSlash!=std::string::npos){
+    if(suffix!=std::string::npos){
+     const size_t firstSlash=token.find_first_of("/\\");
+     size_t pathStart=0;
+     const size_t colon=token.find(':');
+     if(token[0]!='/'&&token[0]!='\\'&&colon!=std::string::npos&&firstSlash!=std::string::npos&&colon<firstSlash)
+      pathStart=firstSlash;
      const size_t pathEnd=suffix+5;
-     if(firstSlash<pathEnd){
-      std::string candidate=token.substr(firstSlash,pathEnd-firstSlash);
+     if(pathStart<pathEnd){
+      std::string candidate=token.substr(pathStart,pathEnd-pathStart);
       if(safePath(candidate,".tobj")) parsed.push_back(std::move(candidate));
      }
     }
