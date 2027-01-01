@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cstdio>
 #include <limits>
+#include <cmath>
 
 namespace ets1 {
 namespace {
@@ -100,15 +101,34 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
     mesh.texcoords.reserve(mesh.texcoords.size()+vertexCount*2);
     for(size_t n=0;n<vertexCount;n++) {
         const size_t at=static_cast<size_t>(pos)+n*12;
-        for(size_t k=0;k<3;k++) mesh.positions.push_back(f32(b,at+k*4));
+        for(size_t k=0;k<3;k++) {
+            const float value=f32(b,at+k*4);
+            if(!std::isfinite(value)) {
+                fail(error,"PMG position stream contains a non-finite value");
+                return false;
+            }
+            mesh.positions.push_back(value);
+        }
         if(normal!=-1) {
             const size_t na=static_cast<size_t>(normal)+n*12;
-            for(size_t k=0;k<3;k++) mesh.normals.push_back(f32(b,na+k*4));
+            for(size_t k=0;k<3;k++) {
+                const float value=f32(b,na+k*4);
+                if(!std::isfinite(value)) {
+                    fail(error,"PMG normal stream contains a non-finite value");
+                    return false;
+                }
+                mesh.normals.push_back(value);
+            }
         } else mesh.normals.insert(mesh.normals.end(),{0.f,0.f,0.f});
         if(uv!=-1) {
             const size_t ua=static_cast<size_t>(uv)+n*static_cast<size_t>(uvWidth)*8;
-            mesh.texcoords.push_back(f32(b,ua));
-            mesh.texcoords.push_back(f32(b,ua+4));
+            const float u=f32(b,ua), v=f32(b,ua+4);
+            if(!std::isfinite(u)||!std::isfinite(v)) {
+                fail(error,"PMG texture-coordinate stream contains a non-finite value");
+                return false;
+            }
+            mesh.texcoords.push_back(u);
+            mesh.texcoords.push_back(v);
         } else mesh.texcoords.insert(mesh.texcoords.end(),{0.f,0.f});
     }
     for(size_t n=0;n<triangleCount;n++) {
