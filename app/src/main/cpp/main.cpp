@@ -653,7 +653,8 @@ static void loadGameData(std::string filesPath) {
             // Merge sibling PMGs that share the selected model's directory and basename
             // prefix (for example body/chassis/cab pieces). Avoid pulling in unrelated
             // truck variants from the same archive directory.
-            std::vector<std::pair<std::string, uint32_t>> showroomComponentModels;
+            struct ShowroomComponentModel { std::string path; uint32_t pieceBase=0; uint32_t materialBase=0; };
+            std::vector<ShowroomComponentModel> showroomComponentModels;
             if (hasLobbyMesh) {
                 showroomComponentModels.push_back({lobbyModelPath, 0, 0});
                 const std::string selectedNormalized = normalizedAssetPath(lobbyModelPath);
