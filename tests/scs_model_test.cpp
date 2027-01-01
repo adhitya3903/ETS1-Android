@@ -109,6 +109,37 @@ int main(){
      std::remove(legacyPath);
    }
  }
+ if(ok) {
+   // Mesh merging must reject invalid component indices/sections atomically.
+   ets1::StaticMesh destination, source;
+   destination.positions={0.f,0.f,0.f};
+   destination.normals={0.f,0.f,1.f};
+   destination.texcoords={0.f,0.f};
+   destination.indices={0};
+   destination.sections.push_back({0,1,0});
+   source.positions={1.f,0.f,0.f};
+   source.normals={0.f,0.f,1.f};
+   source.texcoords={1.f,0.f};
+   source.indices={1};
+   source.sections.push_back({0,1,0});
+   const bool rejected=!ets1::appendStaticMesh(destination,source,&error);
+   ok=rejected && destination.positions.size()==3 && destination.indices.size()==1 &&
+      destination.sections.size()==1;
+   if(ok) {
+     source.indices[0]=0;
+     source.sections[0].firstIndex=2;
+     const bool badSectionRejected=!ets1::appendStaticMesh(destination,source,&error);
+     ok=badSectionRejected && destination.positions.size()==3 &&
+        destination.indices.size()==1 && destination.sections.size()==1;
+   }
+   if(ok) {
+     source.sections[0].firstIndex=0;
+     ok=ets1::appendStaticMesh(destination,source,&error) &&
+        destination.positions.size()==6 && destination.indices.size()==2 &&
+        destination.indices[1]==1 && destination.sections.size()==2 &&
+        destination.sections[1].firstIndex==1 && destination.sections[1].pieceIndex==1;
+   }
+ }
  if(!ok)std::cerr<<"PMG parser test failed: "<<error<<'\n';
  else std::cout<<"PMG 0x14 and legacy 0x11 static geometry tests passed\n";
  return ok?0:1;
