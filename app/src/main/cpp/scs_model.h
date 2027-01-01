@@ -10,18 +10,42 @@ struct StaticMeshSection {
     uint32_t indexCount = 0;
     uint32_t pieceIndex = 0;
 };
+struct StaticMeshPart {
+    std::string name;
+    uint32_t firstPiece = 0;
+    uint32_t pieceCount = 0;
+    uint32_t firstLocator = 0;
+    uint32_t locatorCount = 0;
+};
+struct StaticMeshLocator {
+    std::string name;
+    std::array<float,3> position{};
+    std::array<float,4> rotation{0.f,0.f,0.f,1.f};
+    float scale = 1.f;
+    std::string hookup;
+};
+struct StaticMeshBone {
+    std::string name;
+    std::array<float,16> transform{};
+    std::array<float,16> inverseTransform{};
+    uint8_t parent = 0xff;
+};
 struct StaticMesh {
     std::vector<float> positions; // xyz
     std::vector<float> normals;   // xyz, zero-filled when absent
     std::vector<float> texcoords; // uv, zero-filled when absent
     std::vector<uint16_t> indices;
     std::vector<StaticMeshSection> sections;
+    std::vector<StaticMeshPart> parts;
+    std::vector<StaticMeshLocator> locators;
+    std::vector<StaticMeshBone> bones;
     // Component-local to truck-root transform. PMG geometry defaults to identity;
     // PMD node decoding can populate this without changing renderer ownership.
     std::array<float,16> transform = {1.f,0.f,0.f,0.f, 0.f,1.f,0.f,0.f,
                                       0.f,0.f,1.f,0.f, 0.f,0.f,0.f,1.f};
     void clear() {
         positions.clear(); normals.clear(); texcoords.clear(); indices.clear(); sections.clear();
+        parts.clear(); locators.clear(); bones.clear();
         transform = {1.f,0.f,0.f,0.f, 0.f,1.f,0.f,0.f,
                      0.f,0.f,1.f,0.f, 0.f,0.f,0.f,1.f};
     }
