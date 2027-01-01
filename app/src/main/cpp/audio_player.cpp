@@ -11,6 +11,10 @@ namespace ets1 {
 namespace {
 JavaVM* gVm = nullptr;
 jobject gPlayer = nullptr;
+jobject gClickPlayer = nullptr;
+bool gClickPrepared = false;
+bool gClickEnabled = true;
+int gClickVolume = 100;
 bool gPrepared = false;
 bool gEnabled = true;
 int gVolume = 80;
@@ -187,6 +191,72 @@ void stopMusic() {
     if (scope.get()) releasePlayer(scope.get());
     else { gPlayer = nullptr; gPrepared = false; }
     gVm = nullptr;
+}
+
+
+bool prepareUiClickFromBytes(JavaVM* vm, const std::vector<uint8_t>& bytes,
+                             const std::string& cacheFile, bool enabled,
+                             int volumePercent, std::string* error) {
+    if (!vm || bytes.empty()) { setError(error, "UI click audio or Java VM unavailable"); return false; }
+    { std::ofstream out(cacheFile, std::ios::binary | std::ios::trunc);
+      if (!out || !out.write(reinterpret_cast<const char*>(bytes.data()),
+                             static_cast<std::streamsize>(bytes.size()))) {
+          setError(error, "Unable to cache UI click sound"); return false;
+      } }
+    EnvScope scope(vm); JNIEnv* env=scope.get();
+    if (!env) { setError(error, "Unable to attach UI audio thread"); return false; }
+    if (gClickPlayer) {
+        jclass old=env->GetObjectClass(gClickPlayer);
+        if (old) { jmethodID release=env->GetMethodID(old,"release","()V");
+            if(release) env->CallVoidMethod(gClickPlayer,release);
+            if(env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(old); }
+        env->DeleteGlobalRef(gClickPlayer); gClickPlayer=nullptr; gClickPrepared=false;
+    }
+    jclass cls=env->FindClass("android/media/MediaPlayer");
+    if (!cls) { clearException(env,error,"MediaPlayer unavailable for UI click"); return false; }
+    jmethodID ctor=env->GetMethodID(cls,"<init>","()V");
+    jmethodID setSource=env->GetMethodID(cls,"setDataSource","(Ljava/lang/String;)V");
+    jmethodID prepare=env->GetMethodID(cls,"prepare","()V");
+    jmethodID looping=env->GetMethodID(cls,"setLooping","(Z)V");
+    jmethodID stream=env->GetMethodID(cls,"setAudioStreamType","(I)V");
+    if(!ctor||!setSource||!prepare||!looping||!stream) {
+        env->DeleteLocalRef(cls); setError(error,"MediaPlayer UI methods unavailable"); return false;
+    }
+    jobject local=env->NewObject(cls,ctor);
+    jstring path=env->NewStringUTF(cacheFile.c_str());
+    env->CallVoidMethod(local,stream,static_cast<jint>(1)); // STREAM_SYSTEM
+    env->CallVoidMethod(local,setSource,path); env->DeleteLocalRef(path);
+    if(!clearException(env,error,"Could not set click.ogg source")) env->CallVoidMethod(local,prepare);
+    if(clearException(env,error,"Could not decode click.ogg")) {
+        jmethodID release=env->GetMethodID(cls,"release","()V");
+        if(release) env->CallVoidMethod(local,release);
+        env->DeleteLocalRef(local); env->DeleteLocalRef(cls); return false;
+    }
+    env->CallVoidMethod(local,looping,JNI_FALSE);
+    gClickPlayer=env->NewGlobalRef(local); env->DeleteLocalRef(local); env->DeleteLocalRef(cls);
+    gVm=vm; gClickPrepared=gClickPlayer!=nullptr;
+    gClickEnabled=enabled; gClickVolume=std::max(0,std::min(100,volumePercent));
+    return gClickPrepared;
+}
+void syncUiClickSettings(bool enabled, int volumePercent) {
+    gClickEnabled=enabled; gClickVolume=std::max(0,std::min(100,volumePercent));
+}
+void playUiClick() {
+    if(!gVm||!gClickPlayer||!gClickPrepared||!gClickEnabled||gClickVolume<=0) return;
+    EnvScope scope(gVm); JNIEnv* env=scope.get(); if(!env) return;
+    jclass cls=env->GetObjectClass(gClickPlayer); if(!cls) return;
+    jmethodID volume=env->GetMethodID(cls,"setVolume","(FF)V");
+    jmethodID seek=env->GetMethodID(cls,"seekTo","(I)V");
+    jmethodID start=env->GetMethodID(cls,"start","()V");
+    if(volume&&seek&&start) {
+        const float v=static_cast<float>(gClickVolume)/100.0f;
+        env->CallVoidMethod(gClickPlayer,volume,v,v);
+        env->CallVoidMethod(gClickPlayer,seek,static_cast<jint>(0));
+        env->CallVoidMethod(gClickPlayer,start);
+    }
+    if(env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(cls);
 }
 
 bool musicIsPrepared() { return gPrepared; }
