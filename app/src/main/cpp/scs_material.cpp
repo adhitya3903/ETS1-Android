@@ -6,6 +6,7 @@
 namespace ets1 { namespace {
 void fail(std::string* e,const char* m){if(e)*e=m;}
 uint32_t u32le(const std::vector<uint8_t>& b,size_t p){return uint32_t(b[p])|(uint32_t(b[p+1])<<8)|(uint32_t(b[p+2])<<16)|(uint32_t(b[p+3])<<24);}
+int32_t i32le(const std::vector<uint8_t>& b,size_t p){return static_cast<int32_t>(u32le(b,p));}
 std::string lower(std::string s){std::transform(s.begin(),s.end(),s.begin(),[](unsigned char c){return char(std::tolower(c));});return s;}
 bool safePath(const std::string& p,const char* ext){if(p.empty()||p.size()>4096||p.find('\0')!=std::string::npos||p.find("..")!=std::string::npos)return false;const auto l=lower(p);const std::string e(ext);return l.size()>=e.size()&&l.compare(l.size()-e.size(),e.size(),e)==0;}
 }
