@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <limits>
 #include <cmath>
+#include <cctype>
 
 namespace ets1 {
 namespace {
@@ -312,6 +313,61 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
     if(mesh.positions.empty()||mesh.indices.empty()) {
         mesh.clear();fail(error,"PMG contains no supported unskinned triangle pieces");return false;
     }
+    return true;
+}
+
+void setMeshTransformFromLocator(StaticMesh& mesh,const StaticMeshLocator& locator){
+    float w=locator.rotation[0],x=locator.rotation[1],y=locator.rotation[2],z=locator.rotation[3];
+    const float qlen=std::sqrt(w*w+x*x+y*y+z*z);
+    if(!std::isfinite(qlen)||qlen<1.0e-6f){w=1.f;x=y=z=0.f;}
+    else{w/=qlen;x/=qlen;y/=qlen;z/=qlen;}
+    const float scale=locator.scale;
+    auto& m=mesh.transform;
+    m={1.f,0.f,0.f,0.f, 0.f,1.f,0.f,0.f, 0.f,0.f,1.f,0.f, 0.f,0.f,0.f,1.f};
+    m[0]=(1.f-2.f*(y*y+z*z))*scale;
+    m[1]=(2.f*(x*y+w*z))*scale;
+    m[2]=(2.f*(x*z-w*y))*scale;
+    m[4]=(2.f*(x*y-w*z))*scale;
+    m[5]=(1.f-2.f*(x*x+z*z))*scale;
+    m[6]=(2.f*(y*z+w*x))*scale;
+    m[8]=(2.f*(x*z+w*y))*scale;
+    m[9]=(2.f*(y*z-w*x))*scale;
+    m[10]=(1.f-2.f*(x*x+y*y))*scale;
+    m[12]=locator.position[0];m[13]=locator.position[1];m[14]=locator.position[2];
+}
+bool extractStaticMeshPart(const StaticMesh& source,const std::string& partName,
+                           StaticMesh& out,std::string* error){
+    out.clear();
+    const auto lower=[](std::string value){std::transform(value.begin(),value.end(),value.begin(),
+        [](unsigned char c){return static_cast<char>(std::tolower(c));});return value;};
+    const std::string wanted=lower(partName);
+    const StaticMeshPart* selected=nullptr;
+    for(const auto& part:source.parts)if(lower(part.name)==wanted){selected=&part;break;}
+    if(!selected){fail(error,"Requested PMG part name was not found");return false;}
+    const uint64_t pieceEnd=static_cast<uint64_t>(selected->firstPiece)+selected->pieceCount;
+    if(pieceEnd>std::numeric_limits<uint32_t>::max()){fail(error,"Requested PMG part range overflows");return false;}
+    std::vector<int32_t> remap(source.positions.size()/3u,-1);
+    for(const auto& section:source.sections){
+        if(section.pieceIndex<selected->firstPiece||section.pieceIndex>=pieceEnd)continue;
+        if(section.firstIndex>source.indices.size()||section.indexCount>source.indices.size()-section.firstIndex){
+            fail(error,"Requested PMG part contains an invalid section");return false;
+        }
+        const uint32_t first=static_cast<uint32_t>(out.indices.size());
+        for(size_t n=0;n<section.indexCount;++n){
+            const uint16_t old=source.indices[section.firstIndex+n];
+            if(old>=remap.size()){fail(error,"Requested PMG part index exceeds vertex stream");return false;}
+            if(remap[old]<0){
+                if(out.positions.size()/3u>=65535u){fail(error,"Requested PMG part exceeds 16-bit index limit");return false;}
+                const uint16_t next=static_cast<uint16_t>(out.positions.size()/3u);remap[old]=next;
+                out.positions.insert(out.positions.end(),source.positions.begin()+static_cast<size_t>(old)*3u,source.positions.begin()+static_cast<size_t>(old+1u)*3u);
+                out.normals.insert(out.normals.end(),source.normals.begin()+static_cast<size_t>(old)*3u,source.normals.begin()+static_cast<size_t>(old+1u)*3u);
+                out.texcoords.insert(out.texcoords.end(),source.texcoords.begin()+static_cast<size_t>(old)*2u,source.texcoords.begin()+static_cast<size_t>(old+1u)*2u);
+            }
+            out.indices.push_back(static_cast<uint16_t>(remap[old]));
+        }
+        out.sections.push_back({first,section.indexCount,section.pieceIndex});
+    }
+    if(out.indices.empty()){fail(error,"Requested PMG part contains no supported triangles");out.clear();return false;}
     return true;
 }
 
