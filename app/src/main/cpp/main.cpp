@@ -629,6 +629,22 @@ static void loadGameData(std::string filesPath) {
                         const bool re = pathStem(right) == modelStem;
                         return le != re ? le : left < right;
                     });
+                // A PMD in the same directory is not necessarily the descriptor
+                // for this PMG (the directory can contain chassis, wheels and cab).
+                // Only consume an exact-stem companion; guessing a neighbouring PMD
+                // can paint unrelated material slots onto the showroom mesh.
+                pmdCandidates.erase(
+                    std::remove_if(pmdCandidates.begin(), pmdCandidates.end(),
+                        [&](const std::string& candidate) {
+                            return pathStem(candidate) != modelStem;
+                        }),
+                    pmdCandidates.end());
+                if (pmdCandidates.empty()) {
+                    LOGI("No exact-stem PMD companion for showroom mesh %s; skipping guessed material bindings",
+                         lobbyModelPath.c_str());
+                    ets1::appendGameLog(storagePaths,
+                        "Showroom materials skipped: no exact-stem PMD for " + lobbyModelPath);
+                }
                 bool resolvedAnyMaterial = false;
                 for (const auto& pmdPath : pmdCandidates) {
                     std::vector<uint8_t> pmdBytes;
