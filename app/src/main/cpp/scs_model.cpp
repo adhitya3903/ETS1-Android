@@ -40,67 +40,73 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
     const int32_t edges=i32(b,piece);
     const int32_t verts=i32(b,piece+4);
     if(edges<3 || edges%3!=0 || verts<3 || verts>1000000) return true;
-    const int32_t uvWidth=i32(b,piece+(v14?12:12));
-    const int32_t pos=i32(b,piece+(v14?64:64));
-    const int32_t normal=i32(b,piece+(v14?68:68));
-    const int32_t uv=i32(b,piece+(v14?72:72));
-    const int32_t color=i32(b,piece+(v14?76:76));
-    const int32_t factor=i32(b,piece+(v14?80:80));
-    const int32_t tangent=i32(b,piece+(v14?84:84));
-    const int32_t indices=v14?i32(b,piece+88):i32(b,piece+88);
-    const int32_t boneIndex=v14?i32(b,piece+92):i32(b,piece+92);
-    const int32_t boneWeight=v14?i32(b,piece+96):i32(b,piece+96);
+
+    const int32_t uvWidth=i32(b,piece+12);
     const int32_t boneCount=v14?0:i32(b,piece+16);
+    const int32_t pos=i32(b,piece+64);
+    const int32_t normal=i32(b,piece+68);
+    const int32_t uv=i32(b,piece+72);
+    const int32_t color=i32(b,piece+76);
+    const int32_t factor=i32(b,piece+80);
+    const int32_t tangent=i32(b,piece+84);
+    const int32_t indices=i32(b,piece+88);
+    const int32_t boneIndex=i32(b,piece+92);
+    const int32_t boneWeight=i32(b,piece+96);
     if(pos<0 || boneIndex!=-1 || boneWeight!=-1 || boneCount>0) return true;
+    if(uvWidth<0 || uvWidth>8) { fail(error,"PMG piece has an invalid UV stream count"); return false; }
 
-    size_t stride=0;
-    if(pos!=-1) stride+=12;
-    if(normal!=-1) stride+=12;
-    if(tangent!=-1) stride+=16;
-    if(uv!=-1 && uvWidth>0 && uvWidth<=8) stride+=static_cast<size_t>(uvWidth)*8;
-    if(color!=-1) stride+=4;
-    if(factor!=-1) stride+=4;
-    if(stride==0 || stride>256) return true;
-    const size_t vertexBytes=stride*static_cast<size_t>(verts);
+    const size_t vertexCount=static_cast<size_t>(verts);
     const size_t oldVertexCount=mesh.positions.size()/3;
-    if(oldVertexCount+static_cast<size_t>(verts)>65535) {fail(error,"PMG mesh exceeds the 16-bit OpenGL ES 2 index limit");return false;}
-
-    const size_t vPool=v14?vertexPool:geometryPool;
-    const size_t vSize=v14?vertexPoolSize:geometryPoolSize;
-    if(!range(static_cast<size_t>(pos),vertexBytes,vPool,vSize,b.size()) ||
-       (normal!=-1&&!range(static_cast<size_t>(normal),vertexBytes,vPool,vSize,b.size())) ||
-       (tangent!=-1&&!range(static_cast<size_t>(tangent),vertexBytes,vPool,vSize,b.size())) ||
-       (color!=-1&&!range(static_cast<size_t>(color),vertexBytes,vPool,vSize,b.size())) ||
-       (factor!=-1&&!range(static_cast<size_t>(factor),vertexBytes,vPool,vSize,b.size()))) {
-        fail(error,"PMG vertex stream points outside its data pool");return false;
+    if(oldVertexCount+vertexCount>65535) {
+        fail(error,"PMG mesh exceeds the 16-bit OpenGL ES 2 index limit"); return false;
     }
+
+    // PMG stores offsets for individual vertex streams. They are not an
+    // interleaved record stride: each stream advances by its own element size.
+    const size_t geometryBegin=v14?vertexPool:geometryPool;
+    const size_t geometrySize=v14?vertexPoolSize:geometryPoolSize;
+    const auto checkStream=[&](int32_t offset,size_t bytes,const char* message)->bool {
+        if(offset==-1) return true;
+        if(offset<0 || !range(static_cast<size_t>(offset),bytes,geometryBegin,geometrySize,b.size())) {
+            fail(error,message); return false;
+        }
+        return true;
+    };
+    if(!checkStream(pos,vertexCount*12,"PMG position stream points outside its data pool") ||
+       !checkStream(normal,vertexCount*12,"PMG normal stream points outside its data pool") ||
+       !checkStream(tangent,vertexCount*16,"PMG tangent stream points outside its data pool") ||
+       !checkStream(color,vertexCount*4,"PMG color stream points outside its data pool") ||
+       !checkStream(factor,vertexCount*4,"PMG factor stream points outside its data pool")) return false;
+
     if(uv!=-1) {
         const size_t uvBegin=v14?vertexPool:uvPool;
         const size_t uvSize=v14?vertexPoolSize:uvPoolSize;
-        if(!range(static_cast<size_t>(uv),vertexBytes,uvBegin,uvSize,b.size())) {
-            fail(error,"PMG texture-coordinate stream points outside its data pool");return false;
+        const size_t uvBytes=vertexCount*static_cast<size_t>(uvWidth)*8;
+        if(uvWidth==0 || !range(static_cast<size_t>(uv),uvBytes,uvBegin,uvSize,b.size())) {
+            fail(error,"PMG texture-coordinate stream points outside its data pool"); return false;
         }
     }
+
     const size_t triangleCount=static_cast<size_t>(edges/3);
     const size_t indexBytes=triangleCount*6;
     const size_t iPool=v14?indexPool:trianglePool;
     const size_t iSize=v14?indexPoolSize:trianglePoolSize;
     if(indices<0 || !range(static_cast<size_t>(indices),indexBytes,iPool,iSize,b.size())) {
-        fail(error,"PMG triangle indices point outside their data pool");return false;
+        fail(error,"PMG triangle indices point outside their data pool"); return false;
     }
 
-    mesh.positions.reserve(mesh.positions.size()+static_cast<size_t>(verts)*3);
-    mesh.normals.reserve(mesh.normals.size()+static_cast<size_t>(verts)*3);
-    mesh.texcoords.reserve(mesh.texcoords.size()+static_cast<size_t>(verts)*2);
-    for(int32_t n=0;n<verts;n++) {
-        const size_t at=static_cast<size_t>(pos)+stride*static_cast<size_t>(n);
+    mesh.positions.reserve(mesh.positions.size()+vertexCount*3);
+    mesh.normals.reserve(mesh.normals.size()+vertexCount*3);
+    mesh.texcoords.reserve(mesh.texcoords.size()+vertexCount*2);
+    for(size_t n=0;n<vertexCount;n++) {
+        const size_t at=static_cast<size_t>(pos)+n*12;
         for(size_t k=0;k<3;k++) mesh.positions.push_back(f32(b,at+k*4));
         if(normal!=-1) {
-            const size_t na=static_cast<size_t>(normal)+stride*static_cast<size_t>(n);
+            const size_t na=static_cast<size_t>(normal)+n*12;
             for(size_t k=0;k<3;k++) mesh.normals.push_back(f32(b,na+k*4));
         } else mesh.normals.insert(mesh.normals.end(),{0.f,0.f,0.f});
-        if(uv!=-1 && uvWidth>0) {
-            const size_t ua=static_cast<size_t>(uv)+stride*static_cast<size_t>(n);
+        if(uv!=-1) {
+            const size_t ua=static_cast<size_t>(uv)+n*static_cast<size_t>(uvWidth)*8;
             mesh.texcoords.push_back(f32(b,ua));
             mesh.texcoords.push_back(f32(b,ua+4));
         } else mesh.texcoords.insert(mesh.texcoords.end(),{0.f,0.f});
@@ -109,12 +115,14 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
         const size_t at=static_cast<size_t>(indices)+n*6;
         for(size_t k=0;k<3;k++) {
             const uint16_t index=u16(b,at+k*2);
-            if(index>=static_cast<uint32_t>(verts)) {fail(error,"PMG contains an out-of-range triangle index");return false;}
+            if(index>=static_cast<uint32_t>(verts)) {
+                fail(error,"PMG contains an out-of-range triangle index"); return false;
+            }
             mesh.indices.push_back(static_cast<uint16_t>(oldVertexCount+index));
         }
     }
-    const size_t added = mesh.indices.size() - firstIndex;
-    if (added != 0) mesh.sections.push_back({static_cast<uint32_t>(firstIndex), static_cast<uint32_t>(added), pieceIndex});
+    const size_t added=mesh.indices.size()-firstIndex;
+    if(added!=0) mesh.sections.push_back({static_cast<uint32_t>(firstIndex),static_cast<uint32_t>(added),pieceIndex});
     return true;
 }
 } // namespace
