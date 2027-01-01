@@ -633,12 +633,22 @@ static void loadGameData(std::string filesPath) {
                 probeModels(fallbackModels,"fallback");
             }
             if (hasLobbyMesh) {
-                LOGI("Lobby PMG selected: %s vertices=%zu indices=%zu sections=%zu",
-                     lobbyModelPath.c_str(), pendingLobbyMesh.positions.size()/3,
-                     pendingLobbyMesh.indices.size(), pendingLobbyMesh.sections.size());
-                ets1::appendGameLog(storagePaths,"Lobby PMG selected: "+lobbyModelPath +
-                    " vertices=" + std::to_string(pendingLobbyMesh.positions.size()/3) +
-                    " indices=" + std::to_string(pendingLobbyMesh.indices.size()));
+                LOGI("Lobby PMG selected: %s format=0x%08X vertices=%zu indices=%zu sections=%zu parts=%zu locators=%zu bones=%zu",
+                     lobbyModelPath.c_str(),pendingLobbyMesh.formatVersion,pendingLobbyMesh.positions.size()/3,
+                     pendingLobbyMesh.indices.size(),pendingLobbyMesh.sections.size(),pendingLobbyMesh.parts.size(),
+                     pendingLobbyMesh.locators.size(),pendingLobbyMesh.bones.size());
+                ets1::appendGameLog(storagePaths,"Lobby PMG selected: "+lobbyModelPath+
+                    " format="+std::to_string(pendingLobbyMesh.formatVersion)+
+                    " vertices="+std::to_string(pendingLobbyMesh.positions.size()/3)+
+                    " indices="+std::to_string(pendingLobbyMesh.indices.size())+
+                    " parts="+std::to_string(pendingLobbyMesh.parts.size())+
+                    " locators="+std::to_string(pendingLobbyMesh.locators.size())+
+                    " bones="+std::to_string(pendingLobbyMesh.bones.size()));
+                for(size_t partIndex=0;partIndex<pendingLobbyMesh.parts.size()&&partIndex<32u;++partIndex){
+                    const auto& part=pendingLobbyMesh.parts[partIndex];
+                    LOGI("Lobby PMG part[%zu]: %s pieces=%u+%u locators=%u+%u",
+                         partIndex,part.name.c_str(),part.firstPiece,part.pieceCount,part.firstLocator,part.locatorCount);
+                }
                 lobbyModelFailure.clear();
             }
             LOGI("Showroom PMG parse summary: attempted=%zu rejected=%zu decoded=%s",
@@ -719,9 +729,14 @@ static void loadGameData(std::string filesPath) {
                 std::unordered_set<std::string> mergedPaths;
                 for (const auto& item : showroomComponentModels)
                     mergedPaths.insert(normalizedAssetPath(item.path));
+                const bool hasRootWheelLocators=std::any_of(pendingLobbyMesh.locators.begin(),pendingLobbyMesh.locators.end(),
+                    [](const ets1::StaticMeshLocator& locator){
+                        return locator.componentPieceBase==0&&
+                            (locator.name.rfind("wheel_f_",0)==0||locator.name.rfind("wheel_r_",0)==0);
+                    });
                 size_t wheelAnchorCount=0;
                 for(const auto& locator:pendingLobbyMesh.locators){
-                    if(locator.componentPieceBase==0&&
+                    if((!hasRootWheelLocators||locator.componentPieceBase==0)&&
                        (locator.name.rfind("wheel_f_",0)==0||locator.name.rfind("wheel_r_",0)==0)){
                         ++wheelAnchorCount;
                         LOGI("Showroom wheel locator: %s pos=(%.3f,%.3f,%.3f) quat(wxyz)=(%.3f,%.3f,%.3f,%.3f)",
@@ -755,6 +770,8 @@ static void loadGameData(std::string filesPath) {
                         materialBase=std::max(materialBase,section.materialIndex+1);
                     }
                     for(auto& section:instance.sections){section.pieceIndex+=pieceBase;section.materialIndex+=materialBase;}
+                    for(auto& part:instance.parts){part.firstPiece+=pieceBase;part.componentPieceBase=pieceBase;}
+                    for(auto& locator:instance.locators)locator.componentPieceBase=pieceBase;
                     const size_t vertices=instance.positions.size()/3u,indices=instance.indices.size();
                     pendingLobbyWheelMeshes.push_back(std::move(instance));
                     showroomComponentModels.push_back({assetName,pieceBase,materialBase});
@@ -833,7 +850,7 @@ static void loadGameData(std::string filesPath) {
                     for(const auto& locator:pendingLobbyMesh.locators){
                         const bool front=locator.name.rfind("wheel_f_",0)==0;
                         const bool rear=locator.name.rfind("wheel_r_",0)==0;
-                        if(locator.componentPieceBase!=0||(!front&&!rear))continue;
+                        if((hasRootWheelLocators&&locator.componentPieceBase!=0)||(!front&&!rear))continue;
                         if(assetFront&&!front)continue;
                         if(assetRear&&!rear)continue;
                         anchors.push_back(&locator);
@@ -875,7 +892,7 @@ static void loadGameData(std::string filesPath) {
                         for(const auto& locator:pendingLobbyMesh.locators){
                             const bool isFront=locator.name.rfind("wheel_f_",0)==0;
                             const bool isRear=locator.name.rfind("wheel_r_",0)==0;
-                            if(locator.componentPieceBase!=0||(front&&!isFront)||(rear&&!isRear)||(!isFront&&!isRear))continue;
+                            if((hasRootWheelLocators&&locator.componentPieceBase!=0)||(front&&!isFront)||(rear&&!isRear)||(!isFront&&!isRear))continue;
                             // Keep both "l" and "r" PMG surface groups together.
                             ets1::StaticMesh instance=sharedWheel;
                             ets1::setMeshTransformFromLocator(instance,locator);
@@ -989,20 +1006,41 @@ static void loadGameData(std::string filesPath) {
                                   componentPieceBase) == visibilityAppliedComponents.end()) {
                         std::vector<bool> visibility;
                         visibility.reserve(refs.variants.front().parts.size());
-                        for (const auto& part : refs.variants.front().parts) visibility.push_back(part.visible);
+                        size_t visibleParts=0;
+                        for (const auto& part : refs.variants.front().parts) {
+                            visibility.push_back(part.visible);
+                            if(part.visible)++visibleParts;
+                        }
                         std::string visibilityError;
-                        if (ets1::applyPartVisibility(pendingLobbyMesh, componentPieceBase,
-                                                      visibility, &visibilityError)) {
+                        bool foundPartTable=false,appliedVisibility=false;
+                        const auto bodyPart=std::find_if(pendingLobbyMesh.parts.begin(),pendingLobbyMesh.parts.end(),
+                            [&](const ets1::StaticMeshPart& part){return part.componentPieceBase==componentPieceBase;});
+                        if(bodyPart!=pendingLobbyMesh.parts.end()){
+                            foundPartTable=true;
+                            appliedVisibility=ets1::applyPartVisibility(pendingLobbyMesh,componentPieceBase,visibility,&visibilityError);
+                        }else{
+                            for(auto& detached:pendingLobbyWheelMeshes){
+                                const auto detachedPart=std::find_if(detached.parts.begin(),detached.parts.end(),
+                                    [&](const ets1::StaticMeshPart& part){return part.componentPieceBase==componentPieceBase;});
+                                if(detachedPart==detached.parts.end())continue;
+                                foundPartTable=true;
+                                appliedVisibility=ets1::applyPartVisibility(detached,componentPieceBase,visibility,&visibilityError);
+                                break;
+                            }
+                        }
+                        if(appliedVisibility){
                             visibilityAppliedComponents.push_back(componentPieceBase);
-                            LOGI("Showroom PMD variant applied: %s componentPieceBase=%u parts=%zu",
-                                 pmdPath.c_str(), componentPieceBase, visibility.size());
-                            ets1::appendGameLog(storagePaths, "PMD variant visibility applied: " +
-                                pmdPath + " parts=" + std::to_string(visibility.size()));
-                        } else {
-                            LOGI("Showroom PMD variant not applied for %s: %s",
-                                 pmdPath.c_str(), visibilityError.c_str());
-                            ets1::appendGameLog(storagePaths, "PMD variant visibility skipped: " +
-                                pmdPath + " reason=" + visibilityError);
+                            LOGI("Showroom PMD variant applied: %s variant=%s componentPieceBase=%u visible=%zu/%zu",
+                                 pmdPath.c_str(),refs.variants.front().name.c_str(),componentPieceBase,visibleParts,visibility.size());
+                            ets1::appendGameLog(storagePaths,"PMD variant visibility applied: "+pmdPath+
+                                " variant="+refs.variants.front().name+" visible="+std::to_string(visibleParts)+
+                                "/"+std::to_string(visibility.size()));
+                        }else{
+                            const std::string reason=foundPartTable?visibilityError:"matching PMG part table not present";
+                            LOGI("Showroom PMD variant not applied for %s componentPieceBase=%u: %s",
+                                 pmdPath.c_str(),componentPieceBase,reason.c_str());
+                            ets1::appendGameLog(storagePaths,"PMD variant visibility skipped: "+pmdPath+
+                                " reason="+reason);
                         }
                     }
                     const size_t defaultLookCount = refs.materialsByLook.empty()
