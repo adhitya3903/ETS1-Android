@@ -183,6 +183,18 @@ int main(){
         destination.sections[1].firstIndex==1 && destination.sections[1].pieceIndex==1;
    }
  }
+ if(ok) {
+   ets1::StaticMesh visibilityMesh;
+   visibilityMesh.positions={0,0,0,1,0,0,0,1,0, 2,0,0,3,0,0,2,1,0};
+   visibilityMesh.normals={0,0,1,0,0,1,0,0,1, 0,0,1,0,0,1,0,0,1};
+   visibilityMesh.texcoords={0,0,1,0,0,1, 0,0,1,0,0,1};
+   visibilityMesh.indices={0,1,2,3,4,5};
+   visibilityMesh.sections={{0,3,0},{3,3,1}};
+   visibilityMesh.parts={{"cab",0,1,0,0,0},{"chassis",1,1,0,0,0}};
+   ok=ets1::applyPartVisibility(visibilityMesh,0,std::vector<bool>{false,true},&error)&&
+      visibilityMesh.sections.size()==1&&visibilityMesh.sections[0].pieceIndex==1&&
+      visibilityMesh.indices.size()==3&&visibilityMesh.indices[0]==3;
+ }
  if(!ok)std::cerr<<"PMG parser test failed: "<<error<<'\n';
  else std::cout<<"PMG 0x14 and legacy 0x11 static geometry tests passed\n";
  return ok?0:1;
