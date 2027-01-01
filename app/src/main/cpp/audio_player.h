@@ -18,6 +18,11 @@ bool startMusicFromArchive(JavaVM* vm, ScsArchive& archive,
                            bool enabled, int volumePercent,
                            std::string* error = nullptr);
 void syncMusicSettings(bool enabled, int volumePercent);
+bool prepareUiClickFromBytes(JavaVM* vm, const std::vector<uint8_t>& bytes,
+                             const std::string& cacheFile, bool enabled,
+                             int volumePercent, std::string* error = nullptr);
+void syncUiClickSettings(bool enabled, int volumePercent);
+void playUiClick();
 void stopMusic();
 bool musicIsPrepared();
 } // namespace ets1
