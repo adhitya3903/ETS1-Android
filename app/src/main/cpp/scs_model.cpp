@@ -55,12 +55,12 @@ bool appendPiece14(const std::vector<uint8_t>& b,size_t piece,
     // offset is the attribute's first byte within the shared vertex pool; the
     // per-vertex advance is the sum of all enabled stream widths.
     size_t stride=0;
-    const size_t posRel=pos>=0?stride:0; if(pos>=0)stride+=12;
-    const size_t normalRel=normal>=0?stride:0; if(normal>=0)stride+=12;
-    const size_t tangentRel=tangent>=0?stride:0; if(tangent>=0)stride+=16;
-    const size_t uvRel=uv>=0?stride:0; if(uv>=0){if(uvWidth==0){fail(error,"PMG 0x14 UV stream has zero channels");return false;}stride+=static_cast<size_t>(uvWidth)*8u;}
-    const size_t colorRel=color>=0?stride:0; if(color>=0)stride+=4;
-    const size_t factorRel=factor>=0?stride:0; if(factor>=0)stride+=4;
+    if(pos>=0)stride+=12;
+    if(normal>=0)stride+=12;
+    if(tangent>=0)stride+=16;
+    if(uv>=0){if(uvWidth==0){fail(error,"PMG 0x14 UV stream has zero channels");return false;}stride+=static_cast<size_t>(uvWidth)*8u;}
+    if(color>=0)stride+=4;
+    if(factor>=0)stride+=4;
     if(boneIndex>=0)stride+=4;
     if(boneWeight>=0)stride+=4;
     if(stride==0){fail(error,"PMG 0x14 piece has an empty vertex layout");return false;}
@@ -68,20 +68,20 @@ bool appendPiece14(const std::vector<uint8_t>& b,size_t piece,
     const size_t vertexCount=static_cast<size_t>(verts),triangleCount=static_cast<size_t>(edges/3);
     const size_t oldVertexCount=mesh.positions.size()/3;
     if(oldVertexCount+vertexCount>65535){fail(error,"PMG mesh exceeds the 16-bit OpenGL ES 2 index limit");return false;}
-    const auto check=[&](int32_t offset,size_t rel,size_t width,const char* message)->bool{
+    const auto check=[&](int32_t offset,size_t width,const char* message)->bool{
         if(offset==-1)return true;
-        const uint64_t bytes=static_cast<uint64_t>(vertexCount-1u)*stride+rel+width;
+        const uint64_t bytes=static_cast<uint64_t>(vertexCount-1u)*stride+width;
         if(offset<0||!range(static_cast<size_t>(offset),static_cast<size_t>(bytes),vertexPool,vertexPoolSize,b.size())){
             fail(error,message);return false;
         }
         return true;
     };
-    if(!check(pos,posRel,12,"PMG 0x14 position stream exceeds vertex pool")||
-       !check(normal,normalRel,12,"PMG 0x14 normal stream exceeds vertex pool")||
-       !check(tangent,tangentRel,16,"PMG 0x14 tangent stream exceeds vertex pool")||
-       !check(uv,uvRel,static_cast<size_t>(uvWidth)*8u,"PMG 0x14 UV stream exceeds vertex pool")||
-       !check(color,colorRel,4,"PMG 0x14 color stream exceeds vertex pool")||
-       !check(factor,factorRel,4,"PMG 0x14 factor stream exceeds vertex pool"))return false;
+    if(!check(pos,12,"PMG 0x14 position stream exceeds vertex pool")||
+       !check(normal,12,"PMG 0x14 normal stream exceeds vertex pool")||
+       !check(tangent,16,"PMG 0x14 tangent stream exceeds vertex pool")||
+       !check(uv,static_cast<size_t>(uvWidth)*8u,"PMG 0x14 UV stream exceeds vertex pool")||
+       !check(color,4,"PMG 0x14 color stream exceeds vertex pool")||
+       !check(factor,4,"PMG 0x14 factor stream exceeds vertex pool"))return false;
     if(indices<0||!range(static_cast<size_t>(indices),triangleCount*6u,indexPool,indexPoolSize,b.size())){
         fail(error,"PMG 0x14 triangle indices exceed index pool");return false;
     }
@@ -89,11 +89,11 @@ bool appendPiece14(const std::vector<uint8_t>& b,size_t piece,
     mesh.normals.reserve(mesh.normals.size()+vertexCount*3u);
     mesh.texcoords.reserve(mesh.texcoords.size()+vertexCount*2u);
     for(size_t n=0;n<vertexCount;++n){
-        const size_t base=static_cast<size_t>(pos)+n*stride+posRel;
+        const size_t base=static_cast<size_t>(pos)+n*stride;
         for(size_t k=0;k<3;++k){const float v=f32(b,base+k*4u);if(!std::isfinite(v)){fail(error,"PMG position stream contains a non-finite value");return false;}mesh.positions.push_back(v);}
-        if(normal>=0){const size_t at=static_cast<size_t>(normal)+n*stride+normalRel;for(size_t k=0;k<3;++k){const float v=f32(b,at+k*4u);if(!std::isfinite(v)){fail(error,"PMG normal stream contains a non-finite value");return false;}mesh.normals.push_back(v);}}
+        if(normal>=0){const size_t at=static_cast<size_t>(normal)+n*stride;for(size_t k=0;k<3;++k){const float v=f32(b,at+k*4u);if(!std::isfinite(v)){fail(error,"PMG normal stream contains a non-finite value");return false;}mesh.normals.push_back(v);}}
         else mesh.normals.insert(mesh.normals.end(),{0.f,0.f,0.f});
-        if(uv>=0){const size_t at=static_cast<size_t>(uv)+n*stride+uvRel;const float u=f32(b,at),v=f32(b,at+4u);if(!std::isfinite(u)||!std::isfinite(v)){fail(error,"PMG UV stream contains a non-finite value");return false;}mesh.texcoords.push_back(u);mesh.texcoords.push_back(v);}
+        if(uv>=0){const size_t at=static_cast<size_t>(uv)+n*stride;const float u=f32(b,at),v=f32(b,at+4u);if(!std::isfinite(u)||!std::isfinite(v)){fail(error,"PMG UV stream contains a non-finite value");return false;}mesh.texcoords.push_back(u);mesh.texcoords.push_back(v);}
         else mesh.texcoords.insert(mesh.texcoords.end(),{0.f,0.f});
     }
     for(size_t n=0;n<triangleCount;++n){const size_t at=static_cast<size_t>(indices)+n*6u;for(size_t k=0;k<3;++k){const uint16_t index=u16(b,at+k*2u);if(index>=static_cast<uint32_t>(verts)){fail(error,"PMG contains an out-of-range triangle index");return false;}mesh.indices.push_back(static_cast<uint16_t>(oldVertexCount+index));}}
@@ -257,7 +257,7 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
             const size_t at=static_cast<size_t>(locatorsOffset)+static_cast<size_t>(i)*44u;
             StaticMeshLocator locator;locator.name=token38(b,at);
             for(size_t k=0;k<3;++k){locator.position[k]=f32(b,at+8u+k*4u);if(!std::isfinite(locator.position[k])){fail(error,"PMG locator position is non-finite");return false;}}
-            locator.scale=f32(b,at+20u);if(!std::isfinite(locator.scale)||locator.scale<=0.f){fail(error,"PMG locator scale is invalid");return false;}
+            locator.scale=f32(b,at+20u);if(!std::isfinite(locator.scale)||locator.scale<0.f){fail(error,"PMG locator scale is invalid");return false;}
             for(size_t k=0;k<4;++k){locator.rotation[k]=f32(b,at+24u+k*4u);if(!std::isfinite(locator.rotation[k])){fail(error,"PMG locator rotation is non-finite");return false;}}
             const int32_t hookup=i32(b,at+40u);
             if(hookup!=-1){
@@ -273,7 +273,7 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
             const size_t at=static_cast<size_t>(skeletonOffset)+static_cast<size_t>(i)*200u;
             StaticMeshBone bone;bone.name=token38(b,at);
             for(size_t k=0;k<16;++k){bone.transform[k]=f32(b,at+8u+k*4u);bone.inverseTransform[k]=f32(b,at+72u+k*4u);if(!std::isfinite(bone.transform[k])||!std::isfinite(bone.inverseTransform[k])){fail(error,"PMG bone matrix contains non-finite values");return false;}}
-            bone.parent=b[at+196u];if(bone.parent!=0xffu&&bone.parent>=static_cast<uint8_t>(bones)){fail(error,"PMG bone parent index is invalid");return false;}
+            bone.parent=b[at+196u];if(bone.parent!=0xffu&&bone.parent>=static_cast<uint32_t>(bones)){fail(error,"PMG bone parent index is invalid");return false;}if(bone.parent==static_cast<uint8_t>(i))bone.parent=0xffu;
             mesh.bones.push_back(std::move(bone));
         }
         for(int32_t i=0;i<pieces;i++){
