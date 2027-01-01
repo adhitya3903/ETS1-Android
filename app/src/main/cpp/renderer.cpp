@@ -137,18 +137,45 @@ void drawLobbyModel(){
     glVertexAttribPointer(static_cast<GLuint>(lobbyNormal),3,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(3*sizeof(float)));
     glVertexAttribPointer(static_cast<GLuint>(lobbyUv),2,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(6*sizeof(float)));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,lobbyIndexBuffer);
-    // Keep each PMG piece as an independent draw range and bind its own texture.
-    // Missing piece maps use the neutral shader instead of borrowing another part's map.
-    for(const auto& section:lobbySubmeshes){
-        if(section.indexCount==0 || section.firstIndex+section.indexCount>static_cast<uint32_t>(lobbyIndexCount)) continue;
+    // Coalesce adjacent PMG sections that share a texture. Their index ranges
+    // are contiguous because the parser appends pieces in source order, so this
+    // preserves material boundaries while reducing GL state changes and draw calls.
+    GLuint boundTexture = static_cast<GLuint>(~0u);
+    size_t sectionIndex = 0;
+    while (sectionIndex < lobbySubmeshes.size()) {
+        const auto& first = lobbySubmeshes[sectionIndex];
+        if (first.indexCount == 0 ||
+            first.firstIndex + first.indexCount > static_cast<uint32_t>(lobbyIndexCount)) {
+            ++sectionIndex;
+            continue;
+        }
         const GLuint pieceTexture = !lobbyMaterialTextures.empty()
-            ? (section.pieceIndex < lobbyMaterialTextures.size()
-                ? lobbyMaterialTextures[section.pieceIndex] : 0u)
+            ? (first.pieceIndex < lobbyMaterialTextures.size()
+                ? lobbyMaterialTextures[first.pieceIndex] : 0u)
             : lobbyMaterialTexture;
-        glBindTexture(GL_TEXTURE_2D,pieceTexture);
-        glUniform1f(lobbyHasTexture,pieceTexture ? 1.f : 0.f);
-        glDrawElements(GL_TRIANGLES,static_cast<GLsizei>(section.indexCount),GL_UNSIGNED_SHORT,
-            reinterpret_cast<const void*>(static_cast<uintptr_t>(section.firstIndex)*sizeof(uint16_t)));
+        uint32_t firstIndex = first.firstIndex;
+        uint32_t indexCount = first.indexCount;
+        ++sectionIndex;
+        while (sectionIndex < lobbySubmeshes.size()) {
+            const auto& next = lobbySubmeshes[sectionIndex];
+            const GLuint nextTexture = !lobbyMaterialTextures.empty()
+                ? (next.pieceIndex < lobbyMaterialTextures.size()
+                    ? lobbyMaterialTextures[next.pieceIndex] : 0u)
+                : lobbyMaterialTexture;
+            if (next.indexCount == 0 || nextTexture != pieceTexture ||
+                next.firstIndex != firstIndex + indexCount ||
+                next.firstIndex + next.indexCount > static_cast<uint32_t>(lobbyIndexCount))
+                break;
+            indexCount += next.indexCount;
+            ++sectionIndex;
+        }
+        if (boundTexture != pieceTexture) {
+            glBindTexture(GL_TEXTURE_2D, pieceTexture);
+            glUniform1f(lobbyHasTexture, pieceTexture ? 1.f : 0.f);
+            boundTexture = pieceTexture;
+        }
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount), GL_UNSIGNED_SHORT,
+            reinterpret_cast<const void*>(static_cast<uintptr_t>(firstIndex) * sizeof(uint16_t)));
     }
     glDisableVertexAttribArray(static_cast<GLuint>(lobbyPosition));glDisableVertexAttribArray(static_cast<GLuint>(lobbyNormal));glDisableVertexAttribArray(static_cast<GLuint>(lobbyUv));
     glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glUseProgram(0);glDisable(GL_DEPTH_TEST);
