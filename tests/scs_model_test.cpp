@@ -40,7 +40,7 @@ int main(){
  put32(model,p+60,0xffffffff);put32(model,p+64,204);
  put32(model,p+68,0xffffffff);put32(model,p+72,0xffffffff);
  put32(model,p+76,0xffffffff);put32(model,p+80,0xffffffff);
- put32(model,p+84,0xffffffff);put32(model,p+88,0xffffffff);put32(model,p+92,0xffffffff);put32(model,p+96,240);
+ put32(model,p+84,0xffffffff);put32(model,p+88,240);put32(model,p+92,0xffffffff);put32(model,p+96,0xffffffff);
  const float v[9]={-1.f,0.f,0.f,1.f,0.f,0.f,0.f,1.f,0.f};
  for(size_t i=0;i<9;i++){uint32_t bits=0;std::memcpy(&bits,&v[i],4);put32(model,204+i*4,bits);}
  put16(model,240,0);put16(model,242,1);put16(model,244,2);
@@ -71,7 +71,7 @@ int main(){
    put32(metadataModel,pieceAt+64,vertexAt);put32(metadataModel,pieceAt+68,vertexAt+12);
    put32(metadataModel,pieceAt+72,0xffffffff);put32(metadataModel,pieceAt+76,0xffffffff);
    put32(metadataModel,pieceAt+80,0xffffffff);put32(metadataModel,pieceAt+84,0xffffffff);
-   put32(metadataModel,pieceAt+88,0xffffffff);put32(metadataModel,pieceAt+92,0xffffffff);put32(metadataModel,pieceAt+96,indexAt);
+   put32(metadataModel,pieceAt+88,indexAt);put32(metadataModel,pieceAt+92,0xffffffff);put32(metadataModel,pieceAt+96,0xffffffff);
    const float interleaved[18]={-1.f,0.f,0.f,0.f,0.f,1.f, 1.f,0.f,0.f,0.f,0.f,1.f, 0.f,1.f,0.f,0.f,0.f,1.f};
    for(size_t i=0;i<18;i++){uint32_t bits=0;std::memcpy(&bits,&interleaved[i],4);put32(metadataModel,vertexAt+i*4,bits);}
    put16(metadataModel,indexAt,0);put16(metadataModel,indexAt+2,1);put16(metadataModel,indexAt+4,2);
