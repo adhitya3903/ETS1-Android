@@ -378,11 +378,11 @@ bool initRenderer(AAssetManager* assetManager){
  return glGetError()==GL_NO_ERROR;
 }
 void setShowroomStatus(const std::string& status){ showroomStatus=status; }
-void setLobbyModel(const StaticMesh& mesh){
+bool setLobbyModel(const StaticMesh& mesh){
     if(lobbyVertexBuffer)glDeleteBuffers(1,&lobbyVertexBuffer);
     if(lobbyIndexBuffer)glDeleteBuffers(1,&lobbyIndexBuffer);
     lobbyVertexBuffer=lobbyIndexBuffer=0;lobbyIndexCount=0;lobbySubmeshes.clear();lobbyModelReady=false;
-    if(mesh.positions.size()<9||mesh.indices.size()<3||mesh.positions.size()%3!=0)return;
+    if(mesh.positions.size()<9||mesh.indices.size()<3||mesh.positions.size()%3!=0)return false;
 
     const size_t count=mesh.positions.size()/3;
     if (count > 65535u ||
@@ -391,14 +391,14 @@ void setLobbyModel(const StaticMesh& mesh){
         __android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom",
             "Rejecting mesh: invalid vertex/index count (vertices=%zu indices=%zu)",
             count, mesh.indices.size());
-        return;
+        return false;
     }
     for (uint16_t index : mesh.indices) {
         if (index >= count) {
             __android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom",
                 "Rejecting mesh: index %u exceeds vertex count %zu",
                 static_cast<unsigned int>(index), count);
-            return;
+            return false;
         }
     }
     std::vector<float> normals=mesh.normals;
@@ -423,7 +423,7 @@ void setLobbyModel(const StaticMesh& mesh){
     float maxV[3]={-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max(),-std::numeric_limits<float>::max()};
     for(size_t i=0;i<count;i++)for(size_t k=0;k<3;k++){
         const float v=mesh.positions[i*3+k];
-        if(!std::isfinite(v)){__android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom","Rejecting mesh: non-finite position at vertex %zu",i);return;}
+        if(!std::isfinite(v)){__android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom","Rejecting mesh: non-finite position at vertex %zu",i);return false;}
         minV[k]=std::min(minV[k],v);maxV[k]=std::max(maxV[k],v);
     }
     for(size_t i=0;i<count;i++){
@@ -458,7 +458,7 @@ void setLobbyModel(const StaticMesh& mesh){
         if (lobbyVertexBuffer) glDeleteBuffers(1,&lobbyVertexBuffer);
         if (lobbyIndexBuffer) glDeleteBuffers(1,&lobbyIndexBuffer);
         lobbyVertexBuffer=lobbyIndexBuffer=0;
-        return;
+        return false;
     }
     lobbyIndexCount=static_cast<GLsizei>(mesh.indices.size());
     lobbySubmeshes.clear();
@@ -475,6 +475,7 @@ void setLobbyModel(const StaticMesh& mesh){
     lobbyModelReady=true;
     __android_log_print(ANDROID_LOG_INFO,"ETS1Showroom","Prepared mesh: vertices=%zu triangles=%zu sections=%zu scale=%.4f",
         count,mesh.indices.size()/3,lobbySubmeshes.size(),lobbyModelScale);
+    return true;
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
 void setLobbyMaterialTexture(unsigned int texture){lobbyMaterialTexture=(GLuint)texture;}
