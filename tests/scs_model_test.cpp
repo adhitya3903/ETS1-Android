@@ -138,7 +138,7 @@ int main(){
    put32(legacyModel,lp+68,0xffffffff); put32(legacyModel,lp+72,280);
    put32(legacyModel,lp+76,0xffffffff); put32(legacyModel,lp+80,0xffffffff);
    put32(legacyModel,lp+84,0xffffffff); put32(legacyModel,lp+88,340);
-   put32(legacyModel,lp+92,0xffffffff); put32(legacyModel,lp+96,0xffffffff);
+   put32(legacyModel,lp+92,0xffffffff); put32(legacyModel,lp+96,0xffffffff); put32(legacyModel,lp+100,0xffffffff);
    const float lv[9]={-1.f,0.f,0.f,1.f,0.f,0.f,0.f,1.f,0.f};
    for(size_t vertex=0;vertex<3;vertex++)for(size_t axis=0;axis<3;axis++){uint32_t bits=0;std::memcpy(&bits,&lv[vertex*3+axis],4);put32(legacyModel,220+vertex*20+axis*4,bits);}
    const float luv[6]={0.f,0.f,1.f,0.f,0.5f,1.f};
