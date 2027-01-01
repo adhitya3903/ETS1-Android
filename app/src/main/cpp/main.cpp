@@ -849,6 +849,49 @@ static void loadGameData(std::string filesPath) {
                         }
                     }
                 }
+                // Older truck packages keep the road-wheel model in the shared
+                // vehicle/wheel tree rather than beside the truck descriptor.
+                if(pendingLobbyWheelMeshes.empty()&&wheelAnchorCount>0){
+                    bool genericFrontLoaded=false,genericRearLoaded=false;
+                    for(const auto& entry:gameArchive.entries()){
+                        if(genericFrontLoaded&&genericRearLoaded)break;
+                        const std::string candidate=normalizedAssetPath(entry.name);
+                        const size_t dot=candidate.find_last_of('.');
+                        if(dot==std::string::npos||candidate.substr(dot)!=".pmg"||
+                           candidate.find("vehicle/wheel/")==std::string::npos)continue;
+                        const size_t slash=candidate.find_last_of('/');
+                        const std::string fileName=candidate.substr(slash==std::string::npos?0:slash+1,dot-(slash==std::string::npos?0:slash+1));
+                        const bool front=fileName.find("front")!=std::string::npos;
+                        const bool rear=fileName.find("rear")!=std::string::npos;
+                        if((!front&&!rear)||(front&&genericFrontLoaded)||(rear&&genericRearLoaded))continue;
+                        if(fileName.find("spare")!=std::string::npos)continue;
+                        ets1::StaticMesh sharedWheel;std::string sharedError;
+                        if(!ets1::loadPmgStaticMesh(gameArchive,entry.name,sharedWheel,&sharedError)){
+                            LOGI("Shared wheel PMG skipped %s: %s",entry.name.c_str(),sharedError.c_str());continue;
+                        }
+                        const bool hasLeft=std::any_of(sharedWheel.parts.begin(),sharedWheel.parts.end(),
+                            [](const ets1::StaticMeshPart& part){return part.name=="l";});
+                        const bool hasRight=std::any_of(sharedWheel.parts.begin(),sharedWheel.parts.end(),
+                            [](const ets1::StaticMeshPart& part){return part.name=="r";});
+                        bool addedForAxle=false;
+                        for(const auto& locator:pendingLobbyMesh.locators){
+                            const bool isFront=locator.name.rfind("wheel_f_",0)==0;
+                            const bool isRear=locator.name.rfind("wheel_r_",0)==0;
+                            if((front&&!isFront)||(rear&&!isRear)||(!isFront&&!isRear))continue;
+                            ets1::StaticMesh instance;bool extracted=false;
+                            if(hasLeft&&hasRight){
+                                const std::string side=locator.position[0]<0.f?"l":"r";
+                                extracted=ets1::extractStaticMeshPart(sharedWheel,side,instance,&sharedError);
+                            }
+                            if(!extracted)instance=sharedWheel;
+                            ets1::setMeshTransformFromLocator(instance,locator);
+                            if(!addDetachedWheel(std::move(instance),entry.name))break;
+                            addedForAxle=true;
+                        }
+                        if(front&&addedForAxle)genericFrontLoaded=true;
+                        if(rear&&addedForAxle)genericRearLoaded=true;
+                    }
+                }
                 LOGI("Showroom component candidate count (including detached wheels): %zu", mergedComponents);
             }
             // Inventory companions beside the selected truck model. This does not guess
