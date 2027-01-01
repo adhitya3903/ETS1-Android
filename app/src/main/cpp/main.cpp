@@ -1131,15 +1131,17 @@ static void handleCmd(android_app* app, int32_t cmd) {
         uiApplied = false;
         const char* gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
         const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-        char startupSummary[256];
+        char startupSummary[384];
         std::snprintf(startupSummary, sizeof(startupSummary),
-                      "Graphics preset=%s scale=%d%% RAM=%dMB GPU=%s GL=%s",
+                      "Graphics preset=%s scale=%d%% RAM=%dMB CPU-cores=%d maxTexture=%d GPU=%s GL=%s",
                       ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
-                      device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
+                      device.totalRamMb, device.cpuCores, device.maxTextureSize,
+                      gpu ? gpu : "unknown", version ? version : "unknown");
         ets1::appendGameLog(storagePaths, startupSummary);
-        LOGI("Preset=%s scale=%d%% RAM=%dMB GPU=%s GL=%s",
+        LOGI("Preset=%s scale=%d%% RAM=%dMB CPU-cores=%d maxTexture=%d GPU=%s GL=%s",
              ets1::presetName(graphicsSettings.preset), graphicsSettings.renderScalePercent,
-             device.totalRamMb, gpu ? gpu : "unknown", version ? version : "unknown");
+             device.totalRamMb, device.cpuCores, device.maxTextureSize,
+             gpu ? gpu : "unknown", version ? version : "unknown");
     } else if (cmd == APP_CMD_TERM_WINDOW) {
         for (GLuint texture : lobbyTextures) ets1::destroyGlTexture(texture);
         lobbyTextures.clear();
