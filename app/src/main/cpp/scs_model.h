@@ -25,6 +25,7 @@ struct StaticMeshLocator {
     std::array<float,4> rotation{1.f,0.f,0.f,0.f};
     float scale = 1.f;
     std::string hookup;
+    uint32_t componentPieceBase = 0;
 };
 struct StaticMeshBone {
     std::string name;
