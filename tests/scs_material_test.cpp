@@ -10,24 +10,33 @@ static void put32(std::vector<uint8_t>& bytes, size_t pos, uint32_t value) {
 }
 
 int main() {
-    std::vector<uint8_t> pmd(128, 0);
-    put32(pmd, 0, 4);
     const std::string first = "/automat/a2/e7ac1b.mat";
     const std::string second = "/automat/95/844d7d.mat";
-    size_t pos = 60;
-    for (char ch : first) {
-        pmd[pos++] = uint8_t(ch);
-    }
+    // Verified PMD v4 header/table layout: 64-byte header, one look token,
+    // two material offsets, then a bounded material string pool.
+    const uint32_t materialDataOffset = 80;
+    const uint32_t materialBlockSize = static_cast<uint32_t>(first.size() + 1 + second.size() + 1);
+    std::vector<uint8_t> pmd(materialDataOffset + materialBlockSize, 0);
+    put32(pmd, 0, 4);
+    put32(pmd, 4, 2);  // material count per look
+    put32(pmd, 8, 1);  // look count
+    put32(pmd, 32, materialBlockSize);
+    put32(pmd, 36, 64); // look token array
+    put32(pmd, 56, 72); // look_count * material_count offset table
+    put32(pmd, 60, materialDataOffset);
+    put32(pmd, 72, materialDataOffset);
+    put32(pmd, 76, materialDataOffset + static_cast<uint32_t>(first.size() + 1));
+    size_t pos = materialDataOffset;
+    for (char ch : first) pmd[pos++] = uint8_t(ch);
     pmd[pos++] = 0;
-    for (char ch : second) {
-        pmd[pos++] = uint8_t(ch);
-    }
+    for (char ch : second) pmd[pos++] = uint8_t(ch);
     pmd[pos++] = 0;
 
     ets1::PmdMaterialReferences refs;
     std::string error;
     if (!ets1::parsePmdMaterialReferences(pmd, refs, &error) ||
-        refs.version != 4 || refs.materials.size() != 2) {
+        refs.version != 4 || refs.lookCount != 1 || refs.materialsPerLook != 2 ||
+        refs.materialsByLook.size() != 1 || refs.materials.size() != 2) {
         std::cerr << "PMD test failed: " << error << '\n';
         return 1;
     }
