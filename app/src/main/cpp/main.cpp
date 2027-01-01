@@ -479,8 +479,10 @@ static void loadGameData(std::string filesPath) {
                     normalizedName.find("truck") != std::string::npos)
                     truckModels.push_back(entry.name);
             }
-            // If the archive uses an unexpected directory layout, still probe its
-            // remaining PMG files rather than silently showing an empty showroom.
+            const size_t truckCandidateCount = truckModels.size();
+            // Keep non-truck PMGs as a last-resort compatibility fallback only.
+            // They must never outscore a valid truck body just because a building
+            // or map prop happens to contain more triangles.
             for (const auto& candidate : fallbackModels) {
                 if (std::find(truckModels.begin(), truckModels.end(), candidate) == truckModels.end())
                     truckModels.push_back(candidate);
@@ -539,36 +541,51 @@ static void loadGameData(std::string filesPath) {
             size_t pmgAttempted = 0;
             size_t pmgRejected = 0;
             std::vector<std::string> pmgFailureSamples;
-            // Do not stop at the first syntactically valid PMG: truck archives
-            // often list wheels, mirrors and tiny accessory meshes before the body.
-            // Probe a bounded candidate set and keep the largest valid static mesh.
+            // Probe likely truck PMGs first and keep the largest valid body candidate.
+            // Only if none decode do we inspect non-truck PMGs as a compatibility fallback.
             uint64_t bestMeshScore = 0;
             constexpr size_t kMaxShowroomPmgProbes = 96;
-            for (size_t i=0;i<std::min(truckModels.size(),kMaxShowroomPmgProbes);++i) {
-                std::string modelError;
-                ets1::StaticMesh candidateMesh;
-                ++pmgAttempted;
-                if (ets1::loadPmgStaticMesh(gameArchive,truckModels[i],candidateMesh,&modelError)) {
-                    const uint64_t vertices = candidateMesh.positions.size() / 3;
-                    const uint64_t triangles = candidateMesh.indices.size() / 3;
-                    const uint64_t score = triangles * 4u + vertices;
-                    LOGI("Showroom PMG candidate: %s vertices=%llu triangles=%llu score=%llu",
-                         truckModels[i].c_str(),
-                         static_cast<unsigned long long>(vertices),
-                         static_cast<unsigned long long>(triangles),
-                         static_cast<unsigned long long>(score));
-                    if (!hasLobbyMesh || score > bestMeshScore) {
-                        pendingLobbyMesh = std::move(candidateMesh);
-                        bestMeshScore = score;
-                        hasLobbyMesh = true;
-                        lobbyModelPath = truckModels[i];
+            const auto probeModels = [&](const std::vector<std::string>& models,
+                                         const char* category) {
+                size_t probed = 0;
+                for (const auto& path : models) {
+                    if (probed >= kMaxShowroomPmgProbes) break;
+                    ++probed;
+                    std::string modelError;
+                    ets1::StaticMesh candidateMesh;
+                    ++pmgAttempted;
+                    if (ets1::loadPmgStaticMesh(gameArchive,path,candidateMesh,&modelError)) {
+                        const uint64_t vertices = candidateMesh.positions.size() / 3;
+                        const uint64_t triangles = candidateMesh.indices.size() / 3;
+                        uint64_t score = triangles * 4u + vertices;
+                        const std::string normalized = normalizedAssetPath(path);
+                        if (normalized.find("wheel") != std::string::npos ||
+                            normalized.find("mirror") != std::string::npos ||
+                            normalized.find("interior") != std::string::npos) score /= 4u;
+                        LOGI("Showroom %s PMG: %s vertices=%llu triangles=%llu score=%llu",
+                             category,path.c_str(),static_cast<unsigned long long>(vertices),
+                             static_cast<unsigned long long>(triangles),
+                             static_cast<unsigned long long>(score));
+                        if (!hasLobbyMesh || score > bestMeshScore) {
+                            pendingLobbyMesh = std::move(candidateMesh);
+                            bestMeshScore = score;
+                            hasLobbyMesh = true;
+                            lobbyModelPath = path;
+                        }
+                    } else {
+                        ++pmgRejected;
+                        if (pmgFailureSamples.size() < 24)
+                            pmgFailureSamples.push_back(path + " (" + modelError + ")");
+                        LOGI("Lobby PMG skipped %s: %s",path.c_str(),modelError.c_str());
                     }
-                } else {
-                    ++pmgRejected;
-                    if (pmgFailureSamples.size() < 24)
-                        pmgFailureSamples.push_back(truckModels[i] + " (" + modelError + ")");
-                    LOGI("Lobby PMG skipped %s: %s",truckModels[i].c_str(),modelError.c_str());
                 }
+            };
+            std::vector<std::string> truckOnlyModels(truckModels.begin(),
+                truckModels.begin() + static_cast<std::ptrdiff_t>(truckCandidateCount));
+            probeModels(truckOnlyModels,"truck");
+            if (!hasLobbyMesh) {
+                LOGE("No truck PMG decoded; trying bounded non-truck PMG fallback");
+                probeModels(fallbackModels,"fallback");
             }
             if (hasLobbyMesh) {
                 LOGI("Lobby PMG selected: %s vertices=%zu indices=%zu sections=%zu",
@@ -887,8 +904,18 @@ static void pollLoading() {
     if (loadThread.joinable()) loadThread.join();
     ets1::setAssetBrowserData(pendingEntries, assetCatalog);
     if (hasLobbyMesh) {
-        ets1::setLobbyModel(pendingLobbyMesh);
-        ets1::setShowroomStatus("TRUCK MODEL LOADED");
+        const bool uploaded = ets1::setLobbyModel(pendingLobbyMesh);
+        if (uploaded) {
+            ets1::setShowroomStatus("TRUCK READY");
+            LOGI("Showroom ready: selected=%s vertices=%zu indices=%zu",
+                 lobbyModelPath.c_str(),pendingLobbyMesh.positions.size()/3,
+                 pendingLobbyMesh.indices.size());
+        } else {
+            hasLobbyMesh = false;
+            ets1::setShowroomStatus("TRUCK GPU UPLOAD FAILED");
+            LOGE("Showroom decoded %s but GPU upload failed",lobbyModelPath.c_str());
+            ets1::appendGameLog(storagePaths,"SHOWROOM ERROR: GPU upload failed for "+lobbyModelPath);
+        }
     } else {
         ets1::setShowroomStatus("TRUCK MODEL NOT FOUND - CHECK BASE.SCS");
     }
