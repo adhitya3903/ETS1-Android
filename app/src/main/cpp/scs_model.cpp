@@ -45,6 +45,7 @@ bool appendPiece14(const std::vector<uint8_t>& b,size_t piece,
                    StaticMesh& mesh,std::string* error,uint32_t pieceIndex){
     const size_t firstIndex=mesh.indices.size();
     const int32_t edges=i32(b,piece),verts=i32(b,piece+4),uvWidth=i32(b,piece+12);
+    const int32_t material=i32(b,piece+16);
     const int32_t pos=i32(b,piece+64),normal=i32(b,piece+68),uv=i32(b,piece+72);
     const int32_t color=i32(b,piece+76),factor=i32(b,piece+80),tangent=i32(b,piece+84);
     const int32_t boneIndex=i32(b,piece+88),boneWeight=i32(b,piece+92),indices=i32(b,piece+96);
@@ -99,7 +100,7 @@ bool appendPiece14(const std::vector<uint8_t>& b,size_t piece,
     }
     for(size_t n=0;n<triangleCount;++n){const size_t at=static_cast<size_t>(indices)+n*6u;for(size_t k=0;k<3;++k){const uint16_t index=u16(b,at+k*2u);if(index>=static_cast<uint32_t>(verts)){fail(error,"PMG contains an out-of-range triangle index");return false;}mesh.indices.push_back(static_cast<uint16_t>(oldVertexCount+index));}}
     const size_t added=mesh.indices.size()-firstIndex;
-    if(added)mesh.sections.push_back({static_cast<uint32_t>(firstIndex),static_cast<uint32_t>(added),pieceIndex});
+    if(added)mesh.sections.push_back({static_cast<uint32_t>(firstIndex),static_cast<uint32_t>(added),pieceIndex,material<0?0u:static_cast<uint32_t>(material)});
     return true;
 }
 bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
@@ -115,6 +116,7 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
     if(edges<3 || edges%3!=0 || verts<3 || verts>1000000) return true;
 
     const int32_t uvWidth=i32(b,piece+12);
+    const int32_t material=v14?i32(b,piece+16):i32(b,piece+20);
     const int32_t boneCount=v14?0:i32(b,piece+16);
     const int32_t pos=i32(b,piece+64);
     const int32_t normal=i32(b,piece+68);
@@ -214,7 +216,7 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
         }
     }
     const size_t added=mesh.indices.size()-firstIndex;
-    if(added!=0) mesh.sections.push_back({static_cast<uint32_t>(firstIndex),static_cast<uint32_t>(added),pieceIndex});
+    if(added!=0) mesh.sections.push_back({static_cast<uint32_t>(firstIndex),static_cast<uint32_t>(added),pieceIndex,material<0?0u:static_cast<uint32_t>(material)});
     return true;
 }
 } // namespace
@@ -365,7 +367,7 @@ bool extractStaticMeshPart(const StaticMesh& source,const std::string& partName,
             }
             out.indices.push_back(static_cast<uint16_t>(remap[old]));
         }
-        out.sections.push_back({first,section.indexCount,section.pieceIndex});
+        out.sections.push_back({first,section.indexCount,section.pieceIndex,section.materialIndex});
     }
     if(out.indices.empty()){fail(error,"Requested PMG part contains no supported triangles");out.clear();return false;}
     return true;
@@ -403,7 +405,7 @@ bool applyPartVisibility(StaticMesh& mesh,uint32_t componentPieceBase,
         const uint32_t first=static_cast<uint32_t>(filteredIndices.size());
         filteredIndices.insert(filteredIndices.end(),mesh.indices.begin()+section.firstIndex,
                                mesh.indices.begin()+section.firstIndex+section.indexCount);
-        filteredSections.push_back({first,section.indexCount,section.pieceIndex});
+        filteredSections.push_back({first,section.indexCount,section.pieceIndex,section.materialIndex});
     }
     mesh.indices=std::move(filteredIndices);mesh.sections=std::move(filteredSections);
     return true;
@@ -434,20 +436,23 @@ bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::st
         }
     }
     const uint32_t indexBase = static_cast<uint32_t>(destination.indices.size());
-    uint32_t pieceBase = 0;
+    uint32_t pieceBase = 0, materialBase = 0;
     for (const auto& section : destination.sections) {
         if (section.firstIndex > destination.indices.size() ||
             section.indexCount > destination.indices.size() - section.firstIndex ||
-            section.pieceIndex == std::numeric_limits<uint32_t>::max()) {
+            section.pieceIndex == std::numeric_limits<uint32_t>::max() ||
+            section.materialIndex == std::numeric_limits<uint32_t>::max()) {
             fail(error, "Cannot merge showroom PMG meshes: destination contains an invalid section");
             return false;
         }
         pieceBase = std::max(pieceBase, section.pieceIndex + 1);
+        materialBase = std::max(materialBase, section.materialIndex + 1);
     }
     for (const auto& section : source.sections) {
         if (section.firstIndex > source.indices.size() ||
             section.indexCount > source.indices.size() - section.firstIndex ||
             section.pieceIndex > std::numeric_limits<uint32_t>::max() - pieceBase ||
+            section.materialIndex > std::numeric_limits<uint32_t>::max() - materialBase ||
             indexBase > std::numeric_limits<uint32_t>::max() - section.firstIndex) {
             fail(error, "Cannot merge showroom PMG meshes: invalid source section");
             return false;
@@ -484,7 +489,7 @@ bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::st
         destination.indices.push_back(static_cast<uint16_t>(destinationVertices + index));
     for (const auto& section : source.sections) {
         destination.sections.push_back({indexBase + section.firstIndex, section.indexCount,
-                                        pieceBase + section.pieceIndex});
+                                        pieceBase + section.pieceIndex, materialBase + section.materialIndex});
     }
     for(auto part:source.parts){
         part.firstPiece+=pieceBase;part.firstLocator+=locatorBase;part.componentPieceBase=pieceBase;
