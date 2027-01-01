@@ -1042,7 +1042,7 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
       else if(box&&uy>=202&&uy<233)s.soundEffectsEnabled=!s.soundEffectsEnabled;
       else if(box&&uy>=233&&uy<265)s.musicEnabled=!s.musicEnabled;
       else if(ux>=699&&ux<=858&&uy>=397&&uy<=424) {
-        s.effectsVolume=100; s.musicVolume=80; s.reverseStereo=false;
+        s.effectsVolume=100; s.musicVolume=75; s.reverseStereo=false;
         s.soundEffectsEnabled=true; s.musicEnabled=true; s.preset=Preset::Custom;
       }
       return;
