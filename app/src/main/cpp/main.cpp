@@ -663,10 +663,10 @@ static void loadGameData(std::string filesPath) {
             // Merge sibling PMGs that share the selected model's directory and basename
             // prefix (for example body/chassis/cab pieces). Avoid pulling in unrelated
             // truck variants from the same archive directory.
-            struct ShowroomComponentModel { std::string path; uint32_t pieceBase=0; uint32_t materialBase=0; };
+            struct ShowroomComponentModel { std::string path; uint32_t pieceBase=0; uint32_t materialBase=0; std::string variantName; };
             std::vector<ShowroomComponentModel> showroomComponentModels;
             if (hasLobbyMesh) {
-                showroomComponentModels.push_back({lobbyModelPath, 0, 0});
+                showroomComponentModels.push_back({lobbyModelPath, 0, 0, {}});
                 const std::string selectedNormalized = normalizedAssetPath(lobbyModelPath);
                 const size_t selectedSlash = selectedNormalized.find_last_of('/');
                 const size_t selectedDot = selectedNormalized.find_last_of('.');
@@ -716,7 +716,7 @@ static void loadGameData(std::string filesPath) {
                         LOGI("Showroom sibling PMG not merged %s: %s", entry.name.c_str(), componentError.c_str());
                         continue;
                     }
-                    showroomComponentModels.push_back({entry.name, componentPieceBase, componentMaterialBase});
+                    showroomComponentModels.push_back({entry.name, componentPieceBase, componentMaterialBase, {}});
                     ++mergedComponents;
                     LOGI("Showroom sibling PMG merged: %s vertices=%zu indices=%zu",
                          entry.name.c_str(), component.positions.size() / 3, component.indices.size());
@@ -747,7 +747,7 @@ static void loadGameData(std::string filesPath) {
                     }
                 }
                 LOGI("Showroom wheel anchors decoded: %zu",wheelAnchorCount);
-                auto addDetachedWheel=[&](ets1::StaticMesh instance,const std::string& assetName)->bool{
+                auto addDetachedWheel=[&](ets1::StaticMesh instance,const std::string& assetName,const std::string& variantName)->bool{
                     if(pendingLobbyWheelMeshes.size()>=16u||mergedComponents>=24u){LOGI("Showroom detached wheel instance/component limit reached");return false;}
                     size_t detachedBytes=0;
                     for(const auto& previous:pendingLobbyWheelMeshes)
@@ -774,7 +774,7 @@ static void loadGameData(std::string filesPath) {
                     for(auto& locator:instance.locators)locator.componentPieceBase=pieceBase;
                     const size_t vertices=instance.positions.size()/3u,indices=instance.indices.size();
                     pendingLobbyWheelMeshes.push_back(std::move(instance));
-                    showroomComponentModels.push_back({assetName,pieceBase,materialBase});
+                    showroomComponentModels.push_back({assetName,pieceBase,materialBase,variantName});
                     ++mergedComponents;
                     LOGI("Showroom detached wheel instance: %s vertices=%zu indices=%zu pieceBase=%u",
                          assetName.c_str(),vertices,indices,pieceBase);
@@ -856,7 +856,7 @@ static void loadGameData(std::string filesPath) {
                         anchors.push_back(&locator);
                     }
                     if(anchors.empty()){
-                        addDetachedWheel(std::move(wheelMesh),entry.name);
+                        addDetachedWheel(std::move(wheelMesh),entry.name,{});
                     }else{
                         // The PMG "l"/"r" part names can describe the two surface
                         // groups of one wheel assembly, not separate vehicle-side wheels.
@@ -864,7 +864,7 @@ static void loadGameData(std::string filesPath) {
                         for(const auto* anchor:anchors){
                             ets1::StaticMesh instance=wheelMesh;
                             ets1::setMeshTransformFromLocator(instance,*anchor);
-                            if(!addDetachedWheel(std::move(instance),entry.name))break;
+                            if(!addDetachedWheel(std::move(instance),entry.name,anchor->position[0]<0.f?"left":"right"))break;
                         }
                     }
                 }
@@ -896,7 +896,7 @@ static void loadGameData(std::string filesPath) {
                             // Keep both "l" and "r" PMG surface groups together.
                             ets1::StaticMesh instance=sharedWheel;
                             ets1::setMeshTransformFromLocator(instance,locator);
-                            if(!addDetachedWheel(std::move(instance),entry.name))break;
+                            if(!addDetachedWheel(std::move(instance),entry.name,locator.position[0]<0.f?"left":"right"))break;
                             addedForAxle=true;
                         }
                         if(front&&addedForAxle)genericFrontLoaded=true;
@@ -942,7 +942,7 @@ static void loadGameData(std::string filesPath) {
                 pendingLobbyTextures.clear();
                 size_t decodedTextureBytes = 0;
                 constexpr size_t kMaxShowroomMaterials = 64;
-                struct PmdCandidate { std::string path; uint32_t pieceBase=0; uint32_t materialBase=0; };
+                struct PmdCandidate { std::string path; uint32_t pieceBase=0; uint32_t materialBase=0; std::string variantName; };
                 std::vector<PmdCandidate> pmdCandidates;
                 auto pathStem = [](const std::string& path) {
                     const size_t d = path.find_last_of('.');
@@ -962,7 +962,7 @@ static void loadGameData(std::string filesPath) {
                         std::string ext = entry.name.substr(extPos);
                         std::transform(ext.begin(), ext.end(), ext.begin(),
                             [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                        if (ext == ".pmd") pmdCandidates.push_back({entry.name, componentModel.pieceBase, componentModel.materialBase});
+                        if (ext == ".pmd") pmdCandidates.push_back({entry.name, componentModel.pieceBase, componentModel.materialBase, componentModel.variantName});
                     }
                 }
                 bool resolvedAnyMaterial = false;
@@ -1001,13 +1001,24 @@ static void loadGameData(std::string filesPath) {
                         LOGI("Showroom PMD material scan skipped %s: %s", pmdPath.c_str(), resolveError.c_str());
                         continue;
                     }
-                    if (!refs.variants.empty() && !refs.variants.front().parts.empty() &&
+                    size_t selectedVariantIndex=0;
+                     if(!pmdCandidate.variantName.empty()){
+                         const auto selected=std::find_if(refs.variants.begin(),refs.variants.end(),
+                             [&](const ets1::PmdVariant& variant){return variant.name==pmdCandidate.variantName;});
+                         if(selected!=refs.variants.end())
+                             selectedVariantIndex=static_cast<size_t>(selected-refs.variants.begin());
+                         else
+                             LOGI("Wheel PMD variant '%s' not found in %s; using first variant",
+                                  pmdCandidate.variantName.c_str(),pmdPath.c_str());
+                     }
+                     const ets1::PmdVariant* selectedVariant=refs.variants.empty()?nullptr:&refs.variants[selectedVariantIndex];
+                     if (selectedVariant && !selectedVariant->parts.empty() &&
                         std::find(visibilityAppliedComponents.begin(), visibilityAppliedComponents.end(),
                                   componentPieceBase) == visibilityAppliedComponents.end()) {
                         std::vector<bool> visibility;
-                        visibility.reserve(refs.variants.front().parts.size());
+                        visibility.reserve(selectedVariant->parts.size());
                         size_t visibleParts=0;
-                        for (const auto& part : refs.variants.front().parts) {
+                        for (const auto& part : selectedVariant->parts) {
                             visibility.push_back(part.visible);
                             if(part.visible)++visibleParts;
                         }
@@ -1031,9 +1042,9 @@ static void loadGameData(std::string filesPath) {
                         if(appliedVisibility){
                             visibilityAppliedComponents.push_back(componentPieceBase);
                             LOGI("Showroom PMD variant applied: %s variant=%s componentPieceBase=%u visible=%zu/%zu",
-                                 pmdPath.c_str(),refs.variants.front().name.c_str(),componentPieceBase,visibleParts,visibility.size());
+                                 pmdPath.c_str(),selectedVariant->name.c_str(),componentPieceBase,visibleParts,visibility.size());
                             ets1::appendGameLog(storagePaths,"PMD variant visibility applied: "+pmdPath+
-                                " variant="+refs.variants.front().name+" visible="+std::to_string(visibleParts)+
+                                " variant="+selectedVariant->name+" visible="+std::to_string(visibleParts)+
                                 "/"+std::to_string(visibility.size()));
                         }else{
                             const std::string reason=foundPartTable?visibilityError:"matching PMG part table not present";
