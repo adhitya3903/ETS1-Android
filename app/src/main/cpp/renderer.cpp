@@ -912,6 +912,22 @@ void drawFrame(const GraphicsSettings& s){
 void touchImpl(float x,float y,int action,GraphicsSettings& s){
     if (!startupFinished) return;
     const float ux=x/sx, uy=y/sy;
+    // Audio sliders support tap-to-set and continuous drag; the full track is
+    // interactive, so the user does not need to hit the small knob precisely.
+    if (lobbyPage == 1 && selectedTab == 3 &&
+        (action == 0 || action == 2 || action == 1)) {
+        const bool onTrack = ux >= 443.f && ux <= 804.f;
+        int* target = nullptr;
+        if (uy >= 108.f && uy < 139.f) target = &s.masterVolume;
+        else if (uy >= 139.f && uy < 171.f) target = &s.musicVolume;
+        else if (uy >= 171.f && uy < 202.f) target = &s.effectsVolume;
+        if (onTrack && target) {
+            *target = std::max(0, std::min(100,
+                static_cast<int>(std::lround((ux - 453.f) / 341.f * 100.f))));
+            return;
+        }
+        if (action == 2) return;
+    }
     if (action == 0 || action == 2) return;
     if(action!=1)return;
     if(lobbyPage==0){
