@@ -85,7 +85,7 @@ int main(){
      ets1::ScsArchive metadataArchive;ets1::StaticMesh metadataMesh;std::string metadataError;
      ok=metadataArchive.open(metadataPath,&metadataError)&&
         ets1::loadPmgStaticMesh(metadataArchive,"vehicle/test/model.pmg",metadataMesh,&metadataError)&&
-        metadataMesh.positions.size()==9&&metadataMesh.normals.size()==9&&metadataMesh.normals[5]==1.f&&
+        metadataMesh.formatVersion==0x506d6714u&&metadataMesh.positions.size()==9&&metadataMesh.normals.size()==9&&metadataMesh.normals[5]==1.f&&
         metadataMesh.sections.size()==1&&metadataMesh.sections[0].materialIndex==2&&
         metadataMesh.parts.size()==1&&metadataMesh.parts[0].name=="wheel"&&metadataMesh.parts[0].pieceCount==1&&
         metadataMesh.locators.size()==1&&metadataMesh.locators[0].name=="wheel_left"&&
