@@ -176,9 +176,13 @@ static int32_t handleInput(android_app*, AInputEvent* event) {
                                action == AMOTION_EVENT_ACTION_MOVE ? 2 : 1;
     ets1::handleTouch(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0),
                       rendererAction, graphicsSettings);
+    if (action == AMOTION_EVENT_ACTION_DOWN)
+        ets1::playUiClick();
     if (action != AMOTION_EVENT_ACTION_UP) return 1;
     ets1::syncMusicSettings(graphicsSettings.musicEnabled,
                             graphicsSettings.musicVolume * graphicsSettings.masterVolume / 100);
+    ets1::syncUiClickSettings(graphicsSettings.soundEffectsEnabled,
+                              graphicsSettings.effectsVolume * graphicsSettings.masterVolume / 100);
     if (ets1::consumeDeleteSaveRequest()) {
         const size_t index = ets1::selectedSaveGameIndex();
         std::vector<std::string> current;
@@ -393,6 +397,34 @@ static void loadGameData(std::string filesPath) {
         loadProgress = 0.4f;
         std::string archiveError;
         if (gameArchive.open(archivePath, &archiveError)) {
+            // Load the dedicated UI click sound independently from lobby music.
+            std::vector<uint8_t> clickBytes;
+            std::string clickError;
+            bool clickFound=false;
+            for (const auto& entry : gameArchive.entries()) {
+                if (normalizedAssetPath(entry.name) == "sound/ui/click.ogg") {
+                    clickFound=gameArchive.readFile(entry.name,clickBytes,&clickError);
+                    break;
+                }
+            }
+            if (clickFound && !clickBytes.empty()) {
+                mkdir((storagePaths.root + "/cache").c_str(),0700);
+                std::string clickPrepareError;
+                if (ets1::prepareUiClickFromBytes(javaVm,clickBytes,
+                        storagePaths.root + "/cache/ets1_ui_click.ogg",
+                        graphicsSettings.soundEffectsEnabled,
+                        graphicsSettings.effectsVolume * graphicsSettings.masterVolume / 100,
+                        &clickPrepareError)) {
+                    LOGI("UI click sound loaded from sound/ui/click.ogg");
+                    ets1::appendGameLog(storagePaths,"UI click sound loaded: sound/ui/click.ogg");
+                } else {
+                    LOGE("UI click sound prepare failed: %s",clickPrepareError.c_str());
+                    ets1::appendGameLog(storagePaths,"UI click sound error: "+clickPrepareError);
+                }
+            } else {
+                LOGE("sound/ui/click.ogg not found or unreadable: %s",clickError.c_str());
+                ets1::appendGameLog(storagePaths,"UI click sound missing: sound/ui/click.ogg");
+            }
             // Prefetch the lobby track immediately after mounting the archive so it can
             // start while the loading screen is still visible.
             pendingMusicCandidates.clear();
