@@ -147,8 +147,8 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
                 static_cast<size_t>(indexOffset),static_cast<size_t>(indexSize),
                 0,0,0,0,0,0,mesh,error,static_cast<uint32_t>(i))) return false;
         }
-    } else if(version==0x506d6713u) {
-        if(b.size()<116) {fail(error,"PMG 0x13 header is truncated");return false;}
+    } else if(version==0x506d6711u || version==0x506d6713u) {
+        if(b.size()<116) {fail(error,"PMG 0x11/0x13 header is truncated");return false;}
         const int32_t pieces=i32(b,4), pieceOffset=i32(b,72);
         const int32_t geometryOffset=i32(b,92), geometrySize=i32(b,96);
         const int32_t uvOffset=i32(b,100), uvSize=i32(b,104);
@@ -159,7 +159,7 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
            !range(static_cast<size_t>(geometryOffset),static_cast<size_t>(geometrySize),0,b.size(),b.size())||
            !range(static_cast<size_t>(uvOffset),static_cast<size_t>(uvSize),0,b.size(),b.size())||
            !range(static_cast<size_t>(triangleOffset),static_cast<size_t>(triangleSize),0,b.size(),b.size())) {
-            fail(error,"PMG 0x13 header contains invalid offsets or counts");return false;
+            fail(error,"PMG 0x11/0x13 header contains invalid offsets or counts");return false;
         }
         for(int32_t i=0;i<pieces;i++) {
             if(!appendPiece(b,static_cast<size_t>(pieceOffset)+static_cast<size_t>(i)*104,false,
@@ -170,7 +170,7 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
     } else {
         char message[112];
         std::snprintf(message, sizeof(message),
-                      "Unsupported PMG version 0x%08X (expected 0x506D6713 or 0x506D6714)",
+                      "Unsupported PMG version 0x%08X (supported: 0x506D6711, 0x506D6713, 0x506D6714)",
                       static_cast<unsigned int>(version));
         fail(error, message);
         return false;
