@@ -219,27 +219,54 @@ bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::st
         source.texcoords.size() != sourceVertices * 2 ||
         destinationVertices + sourceVertices > 65535 ||
         destination.indices.size() > std::numeric_limits<uint32_t>::max() ||
-        source.indices.size() > std::numeric_limits<uint32_t>::max() - destination.indices.size()) {
+        source.indices.size() > std::numeric_limits<uint32_t>::max() - destination.indices.size() ||
+        destination.sections.size() > std::numeric_limits<uint32_t>::max() - source.sections.size()) {
         fail(error, "Cannot merge showroom PMG meshes: incompatible streams or index limit exceeded");
         return false;
     }
-    uint32_t pieceBase = 0;
-    for (const auto& section : destination.sections)
-        pieceBase = std::max(pieceBase, section.pieceIndex + 1);
+
+    // Validate every source reference before changing destination. A malformed
+    // component must never leave a half-appended truck mesh behind.
+    for (uint16_t index : source.indices) {
+        if (index >= sourceVertices) {
+            fail(error, "Cannot merge showroom PMG meshes: source index is outside its vertex stream");
+            return false;
+        }
+    }
     const uint32_t indexBase = static_cast<uint32_t>(destination.indices.size());
-    destination.positions.insert(destination.positions.end(), source.positions.begin(), source.positions.end());
-    destination.normals.insert(destination.normals.end(), source.normals.begin(), source.normals.end());
-    destination.texcoords.insert(destination.texcoords.end(), source.texcoords.begin(), source.texcoords.end());
-    destination.indices.reserve(destination.indices.size() + source.indices.size());
-    for (uint16_t index : source.indices)
-        destination.indices.push_back(static_cast<uint16_t>(destinationVertices + index));
+    uint32_t pieceBase = 0;
+    for (const auto& section : destination.sections) {
+        if (section.firstIndex > destination.indices.size() ||
+            section.indexCount > destination.indices.size() - section.firstIndex ||
+            section.pieceIndex == std::numeric_limits<uint32_t>::max()) {
+            fail(error, "Cannot merge showroom PMG meshes: destination contains an invalid section");
+            return false;
+        }
+        pieceBase = std::max(pieceBase, section.pieceIndex + 1);
+    }
     for (const auto& section : source.sections) {
         if (section.firstIndex > source.indices.size() ||
             section.indexCount > source.indices.size() - section.firstIndex ||
-            section.pieceIndex > std::numeric_limits<uint32_t>::max() - pieceBase) {
+            section.pieceIndex > std::numeric_limits<uint32_t>::max() - pieceBase ||
+            indexBase > std::numeric_limits<uint32_t>::max() - section.firstIndex) {
             fail(error, "Cannot merge showroom PMG meshes: invalid source section");
             return false;
         }
+    }
+
+    // Reserve all streams only after validation, then append without further
+    // capacity changes. The destination remains logically unchanged on reject.
+    destination.positions.reserve(destination.positions.size() + source.positions.size());
+    destination.normals.reserve(destination.normals.size() + source.normals.size());
+    destination.texcoords.reserve(destination.texcoords.size() + source.texcoords.size());
+    destination.indices.reserve(destination.indices.size() + source.indices.size());
+    destination.sections.reserve(destination.sections.size() + source.sections.size());
+    destination.positions.insert(destination.positions.end(), source.positions.begin(), source.positions.end());
+    destination.normals.insert(destination.normals.end(), source.normals.begin(), source.normals.end());
+    destination.texcoords.insert(destination.texcoords.end(), source.texcoords.begin(), source.texcoords.end());
+    for (uint16_t index : source.indices)
+        destination.indices.push_back(static_cast<uint16_t>(destinationVertices + index));
+    for (const auto& section : source.sections) {
         destination.sections.push_back({indexBase + section.firstIndex, section.indexCount,
                                         pieceBase + section.pieceIndex});
     }
