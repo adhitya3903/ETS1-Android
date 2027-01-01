@@ -374,9 +374,8 @@ static void configureRuntimeBudgets(const ets1::DeviceCapabilities& device) {
     const int memoryClass = device.memoryClassMb;
     if (memoryClass < 512 || device.softwareRenderer) {
         runtimeMusicBudgetBytes = 8u * 1024u * 1024u;
-        // tekstur GPU tidak memakai heap Java, jadi jangan dibatasi terlalu kecil
-        runtimeTextureBudgetBytes = (memoryClass >= 192 ? 96u : 48u) * 1024u * 1024u;
-        runtimeDetachedMeshBudgetBytes = 24u * 1024u * 1024u;
+        runtimeTextureBudgetBytes = 6u * 1024u * 1024u;
+        runtimeDetachedMeshBudgetBytes = 8u * 1024u * 1024u;
         runtimeMaxMusicCandidates = 2u;
     } else if (memoryClass < 1024 || device.maxTextureSize < 4096) {
         runtimeMusicBudgetBytes = 16u * 1024u * 1024u;
@@ -990,26 +989,23 @@ static void loadGameData(std::string filesPath) {
                 // Interior (jok, dasbor) dimuat setelah roda. Hanya dipasang kalau
                 // posisinya memang di dalam bodi, supaya tidak ada benda melayang.
                 for (auto& piece : ets1::loadTruckInterior(gameArchive, lobbyModelPath)) {
-                    // Interior disimpan relatif terhadap locator "driver" di truck.pmg.
-                    // Spion interior punya titik sendiri, jadi dilewati dulu.
-                    if (piece.path.find("mirror") != std::string::npos) continue;
-                    for (const auto& locator : pendingLobbyMesh.locators) {
-                        if (locator.name != "driver") continue;
-                        for (size_t v = 0; v + 2 < piece.mesh.positions.size(); v += 3)
-                            for (size_t axis = 0; axis < 3; ++axis)
-                                // kepala sopir ada di atas locator (diukur dari spion Scania)
-                                piece.mesh.positions[v + axis] += locator.position[axis] +
-                                    (axis == 1 ? 1.32f : axis == 2 ? 0.34f : 0.f);
-                        break;
-                    }
-                    bool inside = true;
-                    for (size_t v = 0; v + 2 < piece.mesh.positions.size() && inside; v += 3)
+                    if (piece.path.find("mirror") != std::string::npos) continue; // untuk in-game
+                    float lo[3] = {1e9f,1e9f,1e9f}, hi[3] = {-1e9f,-1e9f,-1e9f};
+                    for (size_t v = 0; v + 2 < piece.mesh.positions.size(); v += 3)
                         for (size_t axis = 0; axis < 3; ++axis) {
-                            const float p = piece.mesh.positions[v + axis];
-                            if (p < bodyMin[axis] - 0.3f || p > bodyMax[axis] + 0.3f) inside = false;
+                            lo[axis] = std::min(lo[axis], piece.mesh.positions[v + axis]);
+                            hi[axis] = std::max(hi[axis], piece.mesh.positions[v + axis]);
                         }
+                    bool inside = lo[1] >= bodyMin[1] - 0.3f;
+                    for (size_t axis = 0; axis < 3; ++axis) {
+                        const float mid = (lo[axis] + hi[axis]) * .5f;
+                        if (mid < bodyMin[axis] || mid > bodyMax[axis]) inside = false;
+                    }
+                    std::string box;
+                    for (int axis = 0; axis < 3; ++axis)
+                        box += " [" + std::to_string(lo[axis]) + " .. " + std::to_string(hi[axis]) + "]";
                     ets1::appendGameLog(storagePaths, std::string(inside ? "Interior dipasang: "
-                        : "Interior dilewati (di luar bodi): ") + piece.path);
+                        : "Interior dilewati: ") + piece.path + box);
                     if (inside) addDetachedWheel(std::move(piece.mesh), piece.path, {});
                 }
                 LOGI("Showroom component candidate count (including detached wheels): %zu", mergedComponents);
@@ -1196,12 +1192,7 @@ static void loadGameData(std::string filesPath) {
                     // paint/material looks into sequential PMG piece slots.
                     const auto& defaultLookMaterials = refs.materialsByLook.empty()
                         ? refs.materials : refs.materialsByLook.front();
-                    uint32_t nextMaterialBase = UINT32_MAX;
-                    for (const auto& other : pmdCandidates)
-                        if (other.materialBase > componentMaterialBase)
-                            nextMaterialBase = std::min(nextMaterialBase, other.materialBase);
                     for (size_t materialIndex = 0;
-                         componentMaterialBase + materialIndex < nextMaterialBase &&
                          materialIndex < defaultLookMaterials.size() &&
                          pendingLobbyTextures.size() < kMaxShowroomMaterials;
                          ++materialIndex) {
@@ -1214,6 +1205,13 @@ static void loadGameData(std::string filesPath) {
                             LOGI("Showroom MAT unresolved %s: %s", matPath.c_str(), resolveError.c_str());
                             continue;
                         }
+                        std::string matText;
+                        for (const uint8_t c : matBytes)
+                            matText.push_back(c >= 32 && c < 127 ? static_cast<char>(std::tolower(c)) : ' ');
+                        ets1::appendGameLog(storagePaths, "MAT[" + std::to_string(materialIndex) + "] " +
+                            matPath + " = " + matText.substr(0, 300));
+                        const bool paintMaterial = matText.find("paint") != std::string::npos ||
+                            (materialIndex == 0 && componentPieceBase == 0);
                         bool materialResolved = false;
                         for (const auto& tobjReference : tobjPaths) {
                             const std::string tobjPath = resolveAssetPath(matPath,tobjReference);
@@ -1226,7 +1224,10 @@ static void loadGameData(std::string filesPath) {
                             }
                             const std::string ddsPath = resolveAssetPath(tobjPath,ddsReference);
                             const std::string ddsKey = normalizedAssetPath(ddsPath);
-                            const auto cached = textureByDds.find(ddsKey);
+                            const bool isPaint = paintMaterial && ddsKey.find("/interior/") == std::string::npos &&
+                                ddsKey.size() >= 10 && ddsKey.compare(ddsKey.size()-10, 10, "/color.dds") == 0;
+                            const std::string cacheKey = isPaint ? ddsKey + "#paint" : ddsKey;
+                            const auto cached = textureByDds.find(cacheKey);
                             if (cached != textureByDds.end()) {
                                 pendingLobbyTextures[cached->second].aliases.push_back(
                                     componentMaterialBase + static_cast<uint32_t>(materialIndex));
@@ -1238,18 +1239,14 @@ static void loadGameData(std::string filesPath) {
                             if (!ets1::loadDdsRgba8(gameArchive, ddsPath, decoded, &resolveError)) {
                                 LOGI("Showroom DDS unresolved %s: %s", ddsPath.c_str(), resolveError.c_str());
                                 ets1::appendGameLog(storagePaths, "DDS gagal: " + ddsPath + " : " + resolveError);
-                                if (ddsKey.find("/shadow.dds") == std::string::npos) continue;
-                                // bayangan lembut buatan sendiri: pekat di tengah, pudar di tepi
-                                constexpr int n = 64;
-                                decoded = ets1::DecodedTexture{};
-                                decoded.info.width = n; decoded.info.height = n;
-                                decoded.rgba.assign(n * n * 4, 0);
-                                for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
-                                    const float dx = std::fabs((x + .5f) / n * 2.f - 1.f);
-                                    const float dy = std::fabs((y + .5f) / n * 2.f - 1.f);
-                                    const float k = std::max(0.f, 1.f - dx * dx * dx * dx) * std::max(0.f, 1.f - dy * dy * dy * dy);
-                                    decoded.rgba[(y * n + x) * 4 + 3] = static_cast<uint8_t>(k * 220.f);
+                                if (ddsKey.find("/shadow.dds") != std::string::npos) {
+                                    const uint32_t slot = componentMaterialBase + static_cast<uint32_t>(materialIndex);
+                                    auto& sections = pendingLobbyMesh.sections;
+                                    sections.erase(std::remove_if(sections.begin(), sections.end(),
+                                        [slot](const ets1::StaticMeshSection& s){ return s.materialIndex == slot; }),
+                                        sections.end());
                                 }
+                                continue;
                             }
                             if (decoded.rgba.size() > runtimeTextureBudgetBytes -
                                 std::min(decodedTextureBytes, runtimeTextureBudgetBytes)) {
@@ -1270,7 +1267,7 @@ static void loadGameData(std::string filesPath) {
                             } else if (ddsKey.find("glass") != std::string::npos) {
                                 pending.mode = 1;
                                 pending.tint[0] = 0.62f; pending.tint[1] = 0.74f; pending.tint[2] = 0.70f;
-                            } else if (ddsKey.find("/interior/") == std::string::npos && ddsKey.size() >= 10 && ddsKey.compare(ddsKey.size()-10, 10, "/color.dds") == 0) {
+                            } else if (isPaint) {
                                 // Warna cat meniru lobby PC (dipilih manual per merk).
                                 const auto paint = [&](float r, float g, float b) {
                                     pending.tint[0] = r*1.25f; pending.tint[1] = g*1.25f; pending.tint[2] = b*1.25f;
@@ -1281,7 +1278,7 @@ static void loadGameData(std::string filesPath) {
                                 else if (ddsKey.find("renault") != std::string::npos) paint(0.82f,0.08f,0.09f);
                                 else paint(0.12f,0.32f,0.72f);
                             }
-                            textureByDds[ddsKey] = pendingLobbyTextures.size();
+                            textureByDds[cacheKey] = pendingLobbyTextures.size();
                             pendingLobbyTextures.push_back(std::move(pending));
                             LOGI("Showroom material[%zu] chain: %s -> %s -> %s -> %s",
                                  materialIndex, pmdPath.c_str(), matPath.c_str(),

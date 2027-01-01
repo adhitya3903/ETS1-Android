@@ -25,7 +25,7 @@ std::vector<TruckInteriorPiece> loadTruckInterior(const ScsArchive& archive,
         TruckInteriorPiece piece;
         piece.path = entry.name;
         std::string error; // format yang belum didukung (mis. mesh beranimasi) dilewati
-        if (loadPmgStaticMesh(archive, entry.name, piece.mesh, &error, true)) pieces.push_back(std::move(piece));
+        if (loadPmgStaticMesh(archive, entry.name, piece.mesh, &error)) pieces.push_back(std::move(piece));
         if (pieces.size() >= 8) break;
     }
     return pieces;

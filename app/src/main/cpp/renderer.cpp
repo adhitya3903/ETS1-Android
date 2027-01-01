@@ -74,6 +74,7 @@ float lobbyCenter[3]={0,0,0};
 float lobbyModelScale=1.f;
 float lobbyFloor=-1.5f;
 float lobbyHalfDepth=2.25f;
+float lobbyHalfWidth=0.85f;
 float lobbyYaw=0.20f; // updated from a gentle automatic showroom sway
 bool lobbyModelReady=false;
 std::string showroomStatus="SCANNING BASE.SCS FOR TRUCK MODEL";
@@ -110,7 +111,7 @@ void perspective4(float* m,float aspect){
 }
 void initLobbyModelProgram(){
     const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUv; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; void main(){vec4 world=uModel*vec4(aPosition,1.0);vNormal=mat3(uModel)*aNormal;vUv=aUv;vReflectFade=1.0-clamp((-world.y-1.2)/1.2,0.0,1.0);gl_Position=uMvp*vec4(aPosition,1.0);}";
-    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; uniform float uReflection; uniform vec4 uTint; uniform float uMode; void main(){if(uReflection<-0.5){gl_FragColor=vec4(0.22,0.22,0.23,1.0);return;}vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);float fade=mix(1.0,vReflectFade,uReflection);if(uMode>1.5){gl_FragColor=vec4(0.0,0.0,0.0,base.a*0.85);return;}if(uMode>0.5){gl_FragColor=vec4(mix(base.rgb,uTint.rgb,0.7)*(0.6+0.4*l),uTint.a*uAlpha*fade);return;}gl_FragColor=vec4(base.rgb*uTint.rgb*l,uAlpha*fade);}";
+    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; uniform float uReflection; uniform vec4 uTint; uniform float uMode; void main(){if(uReflection<-0.5){gl_FragColor=vec4(0.22,0.22,0.23,1.0);return;}vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);float fade=mix(1.0,vReflectFade,uReflection);if(uMode>2.5){vec2 d=abs(vUv*2.0-1.0);float a=(1.0-smoothstep(0.55,1.0,d.x))*(1.0-smoothstep(0.7,1.0,d.y));gl_FragColor=vec4(0.0,0.0,0.0,a*0.8);return;}if(uMode>0.5){gl_FragColor=vec4(mix(base.rgb,uTint.rgb,0.7)*(0.6+0.4*l),uTint.a*uAlpha*fade);return;}gl_FragColor=vec4(base.rgb*uTint.rgb*l,uAlpha*fade);}";
     GLuint v=glCreateShader(GL_VERTEX_SHADER),f=glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(v,1,&vs,nullptr);glCompileShader(v);
     glShaderSource(f,1,&fs,nullptr);glCompileShader(f);
@@ -183,7 +184,7 @@ void drawLobbyModel(int pass=0){
     if(pass!=2)glClear(GL_DEPTH_BUFFER_BIT); // pass 2 memakai depth dari pass 1
     if(reflection){glFrontFace(GL_CW);}
     if(pass==1){glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);}
-    if(pass==2){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);}
+    if(pass==2){glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);glDepthMask(GL_FALSE);}
     glUseProgram(lobbyModelProgram);glUniform1f(lobbyAlpha,reflection?0.45f:1.f);glUniform1f(lobbyReflection,pass==3?-1.f:(reflection?1.f:0.f));glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);
     glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,model);
     glActiveTexture(GL_TEXTURE0);
@@ -198,6 +199,25 @@ void drawLobbyModel(int pass=0){
     // Coalesce adjacent PMG sections that share a texture. Their index ranges
     // are contiguous because the parser appends pieces in source order, so this
     // preserves material boundaries while reducing GL state changes and draw calls.
+    if(pass==0){ // bayangan kolong: bidang di lantai, digambar sebelum truk
+        const float w=lobbyHalfWidth*1.15f,d=lobbyHalfDepth*1.02f,y=lobbyFloor+0.01f;
+        const float quad[]={-w,y,-d,0,1,0,0,0,  w,y,-d,0,1,0,1,0,  -w,y,d,0,1,0,0,1,  w,y,d,0,1,0,1,1};
+        float sm[16],smv[16];multiply4(sm,view,r);multiply4(smv,proj,sm);
+        glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,smv);glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,r);
+        glBindBuffer(GL_ARRAY_BUFFER,0);
+        glVertexAttribPointer(static_cast<GLuint>(lobbyPosition),3,GL_FLOAT,GL_FALSE,8*sizeof(float),quad);
+        glVertexAttribPointer(static_cast<GLuint>(lobbyNormal),3,GL_FLOAT,GL_FALSE,8*sizeof(float),quad+3);
+        glVertexAttribPointer(static_cast<GLuint>(lobbyUv),2,GL_FLOAT,GL_FALSE,8*sizeof(float),quad+6);
+        glUniform1f(lobbyMode,3.f);glUniform1f(lobbyHasTexture,0.f);
+        glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+        glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST);
+        glUniformMatrix4fv(lobbyMvp,1,GL_FALSE,mvp);glUniformMatrix4fv(lobbyModelUniform,1,GL_FALSE,model);
+        glBindBuffer(GL_ARRAY_BUFFER,lobbyVertexBuffer);
+        glVertexAttribPointer(static_cast<GLuint>(lobbyPosition),3,GL_FLOAT,GL_FALSE,8*sizeof(float),nullptr);
+        glVertexAttribPointer(static_cast<GLuint>(lobbyNormal),3,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(3*sizeof(float)));
+        glVertexAttribPointer(static_cast<GLuint>(lobbyUv),2,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(6*sizeof(float)));
+    }
     GLuint boundTexture = static_cast<GLuint>(~0u);
     size_t sectionIndex = 0;
     while (sectionIndex < lobbySubmeshes.size()) {
@@ -281,8 +301,8 @@ void drawLobbyModel(int pass=0){
         glVertexAttribPointer(static_cast<GLuint>(lobbyPosition),3,GL_FLOAT,GL_FALSE,8*sizeof(float),nullptr);
         glVertexAttribPointer(static_cast<GLuint>(lobbyNormal),3,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(3*sizeof(float)));
         glVertexAttribPointer(static_cast<GLuint>(lobbyUv),2,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(6*sizeof(float)));
-        glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
-        for(int wanted : {2,1}) for(const auto& s : lobbySubmeshes){
+        glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);glDepthMask(GL_FALSE);
+        for(int wanted : {1}) for(const auto& s : lobbySubmeshes){
             const GLuint texture=s.materialIndex<lobbyMaterialTextures.size()?lobbyMaterialTextures[s.materialIndex]:0u;
             if(styleOf(texture).mode!=wanted || s.firstIndex>static_cast<uint32_t>(lobbyIndexCount) ||
                s.indexCount>static_cast<uint32_t>(lobbyIndexCount)-s.firstIndex) continue;
@@ -422,9 +442,6 @@ void drawLobby(int active){
         }
         drawLobbyModel(1);
         drawLobbyModel(2);
-        bool realShadow=false;
-        for(const auto& entry : textureStyles) if(entry.second.mode==2) realShadow=true;
-        if(!realShadow) drawLobbyModel(3); // cadangan kalau shadow.dds tidak terbaca
         drawLobbyModel(0);
         rect(0,0,1024,530,.96f,.96f,.96f,.10f);
         for(int i=0;i<14;i++){const float c=.86f+.007f*i; rect(0,530+i*5.f,1024,5,c,c,c);}
@@ -719,6 +736,7 @@ bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& d
         lobbyModelScale=2.4f/std::max(.01f,boundsMax[1]-boundsMin[1]);
         lobbyFloor=-1.2f;
         lobbyHalfDepth=(boundsMax[2]-boundsMin[2])*.5f*lobbyModelScale;
+        lobbyHalfWidth=(boundsMax[0]-boundsMin[0])*.5f*lobbyModelScale;
     }
     return true;
 }
@@ -766,7 +784,6 @@ bool drawLogo(float cx,float top,float maxW,float maxH){
     return true;
 }
 const char* const GP[6][2]={{"English","Bahasa Indonesia"},{"Manual","Automatic"},{"Analog","Digital"},{"Enable","Disable"},{"Enable","Disable"},{"Enable","Disable"}};
-float loadShown=0.f;
 void drawScene(const GraphicsSettings& s) {
     const auto frameNow = std::chrono::steady_clock::now();
     frameStats.frame(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(frameNow.time_since_epoch()).count()));
@@ -790,17 +807,13 @@ void drawScene(const GraphicsSettings& s) {
         }
         return;
     }
-    // bar selalu mulai dari 0 dan berjalan halus sampai penuh, baru masuk lobby
-    static float lastElapsed = 2.8f;
-    const float step = std::max(0.f, std::min(.05f, elapsed - lastElapsed));
-    if (elapsed >= 2.8f) {
-        lastElapsed = elapsed;
-        const float creep = .97f * (1.f - std::exp(-(elapsed - 2.8f) / 8.f));
-        const float target = startupFinished ? 1.f : std::max(creep, std::min(.97f, startupProgress));
-        loadShown = std::min(target, loadShown + step * .40f);
-    }
-    if (!startupFinished || loadShown < 1.f) {
-        const float progress = loadShown;
+    if (!startupFinished || elapsed < 5.8f) {
+        float progress = std::max(0.0f, std::min(1.0f, startupProgress));
+        // bar tetap merayap saat satu tahap loading memakan waktu lama
+        if (!startupFinished && progress < .97f)
+            progress += (.97f - progress) * (1.f - std::exp(-std::max(0.f, elapsed - 2.8f) / 25.f));
+        // seperti PC: bar selalu berjalan dari 0, mengisi penuh dalam ~2.8 detik
+        progress = std::min(progress, std::max(0.f, std::min(1.f, (elapsed - 2.8f) / 2.8f)));
         const int dots = static_cast<int>(elapsed * 2.5f) % 3 + 1;
         glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
         if (!drawLogo(512,115,290,225)) {
@@ -1005,7 +1018,7 @@ void drawFrame(const GraphicsSettings& s){
     else if(d>.01f)rect(0,0,1024,600,1,1,1,d*.9f);
 }
 void touchImpl(float x,float y,int action,GraphicsSettings& s){
-    if (!startupFinished || loadShown < 1.f) return;
+    if (!startupFinished) return;
     const float ux=x/sx, uy=y/sy;
     // Audio sliders support tap-to-set and continuous drag; the full track is
     // interactive, so the user does not need to hit the small knob precisely.
