@@ -907,8 +907,8 @@ static void loadGameData(std::string filesPath) {
                 }
                 LOGI("Showroom component candidate count (including detached wheels): %zu", mergedComponents);
             }
-            // Inventory companions beside the selected truck model. This does not guess
-            // binary PMD/MAT layouts; it records real archive paths for the next parser stage.
+            // Inventory companions beside the selected truck model using normalized
+            // archive paths; PMD/PMG parsing below validates their binary tables.
             if (hasLobbyMesh) {
                 const size_t slash=lobbyModelPath.find_last_of("/\\\\");
                 const std::string modelDir=slash==std::string::npos?std::string():normalizedAssetPath(lobbyModelPath.substr(0,slash+1))+"/";
@@ -939,8 +939,8 @@ static void loadGameData(std::string filesPath) {
                      lobbyModelPath.c_str(),exactStemCount,companionCount);
                 ets1::appendGameLog(storagePaths,"Truck companion inventory completed for "+lobbyModelPath);
 
-                // Resolve all available PMD material references. Keep source order and
-                // bind the first supported base DDS for each corresponding PMG piece.
+                // Resolve PMD look slots to MAT -> TOBJ -> DDS and bind each texture
+                // by the material index stored in its PMG piece descriptor.
                 pendingLobbyTextures.clear();
                 size_t decodedTextureBytes = 0;
                 constexpr size_t kMaxShowroomMaterials = 64;
@@ -980,9 +980,8 @@ static void loadGameData(std::string filesPath) {
                         LOGI("Showroom PMD read failed %s: %s", pmdPath.c_str(), resolveError.c_str());
                         continue;
                     }
-                    // Keep a bounded binary signature sample in the diagnostic log.
-                    // PMD is a binary Prism descriptor; its exact node layout must be
-                    // validated against real ETS1 files before interpreting offsets.
+                    // Keep a bounded binary signature sample for diagnosing archive
+                    // revisions; PMD v4 tables are decoded with checked section bounds.
                     char pmdHeaderHex[3 * 48 + 1] = {};
                     size_t headerPos = 0;
                     const size_t headerBytes = std::min<size_t>(48, pmdBytes.size());
