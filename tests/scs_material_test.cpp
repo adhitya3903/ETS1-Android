@@ -119,7 +119,7 @@ int main() {
     const std::vector<uint8_t> relativeMatBytes(relativeMat.begin(),relativeMat.end());
     if(!ets1::parseMatTextureReferences(relativeMatBytes,tobjs,&error)||
        tobjs.size()!=1||tobjs[0]!="vehicle/truck/test/cabin.tobj"){
-        std::cerr<<"MAT relative path test failed: "<<error<<'\\n';return 1;
+        std::cerr<<"MAT relative path test failed: "<<error<<'\n';return 1;
     }
 
     const std::string bad = "source : \"../../escape.tobj\"";
