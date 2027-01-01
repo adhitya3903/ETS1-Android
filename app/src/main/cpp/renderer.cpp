@@ -440,11 +440,26 @@ void setLobbyModel(const StaticMesh& mesh){
     for(int k=0;k<3;k++)lobbyCenter[k]=(minV[k]+maxV[k])*.5f;
     const float maxDim=std::max({maxV[0]-minV[0],maxV[1]-minV[1],maxV[2]-minV[2],.01f});
     lobbyModelScale=4.5f/maxDim;
-    glGenBuffers(1,&lobbyVertexBuffer);glBindBuffer(GL_ARRAY_BUFFER,lobbyVertexBuffer);
+    // Clear unrelated earlier GL errors so upload diagnostics identify this mesh.
+    while (glGetError() != GL_NO_ERROR) {}
+    glGenBuffers(1,&lobbyVertexBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER,lobbyVertexBuffer);
     glBufferData(GL_ARRAY_BUFFER,interleaved.size()*sizeof(float),interleaved.data(),GL_STATIC_DRAW);
-    glGenBuffers(1,&lobbyIndexBuffer);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,lobbyIndexBuffer);
+    glGenBuffers(1,&lobbyIndexBuffer);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,lobbyIndexBuffer);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,mesh.indices.size()*sizeof(uint16_t),mesh.indices.data(),GL_STATIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    const GLenum uploadError = glGetError();
+    glBindBuffer(GL_ARRAY_BUFFER,0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    if (lobbyVertexBuffer == 0 || lobbyIndexBuffer == 0 || uploadError != GL_NO_ERROR) {
+        __android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom",
+            "GPU buffer upload failed: vertex=%u index=%u glError=0x%04X",
+            lobbyVertexBuffer,lobbyIndexBuffer,static_cast<unsigned int>(uploadError));
+        if (lobbyVertexBuffer) glDeleteBuffers(1,&lobbyVertexBuffer);
+        if (lobbyIndexBuffer) glDeleteBuffers(1,&lobbyIndexBuffer);
+        lobbyVertexBuffer=lobbyIndexBuffer=0;
+        return;
+    }
     lobbyIndexCount=static_cast<GLsizei>(mesh.indices.size());
     lobbySubmeshes.clear();
     for (const auto& section : mesh.sections) {
