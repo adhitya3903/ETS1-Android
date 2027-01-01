@@ -29,6 +29,9 @@ struct DeviceCapabilities {
     int glMajor = 2;
     int glMinor = 0;
     bool hasEs3 = false;
+    bool softwareRenderer = false;
+    std::string glRenderer;
+    std::string glVendor;
 };
 
 DeviceCapabilities detectDeviceCapabilities();
