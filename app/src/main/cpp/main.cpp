@@ -569,6 +569,49 @@ static void loadGameData(std::string filesPath) {
                 LOGI("PMG failure sample: %s", sample.c_str());
                 ets1::appendGameLog(storagePaths, "PMG failure sample: " + sample);
             }
+            // Merge sibling PMGs that share the selected model's directory and basename
+            // prefix (for example body/chassis/cab pieces). Avoid pulling in unrelated
+            // truck variants from the same archive directory.
+            if (hasLobbyMesh) {
+                const std::string selectedNormalized = normalizedAssetPath(lobbyModelPath);
+                const size_t selectedSlash = selectedNormalized.find_last_of('/');
+                const size_t selectedDot = selectedNormalized.find_last_of('.');
+                const std::string selectedDir = selectedSlash == std::string::npos
+                    ? std::string() : selectedNormalized.substr(0, selectedSlash + 1);
+                const size_t selectedBase = selectedSlash == std::string::npos ? 0 : selectedSlash + 1;
+                const std::string selectedStem = selectedNormalized.substr(
+                    selectedBase, (selectedDot == std::string::npos ? selectedNormalized.size() : selectedDot) - selectedBase);
+                size_t mergedComponents = 1;
+                for (const auto& entry : gameArchive.entries()) {
+                    if (mergedComponents >= 24) break;
+                    const std::string candidate = normalizedAssetPath(entry.name);
+                    const size_t slash = candidate.find_last_of('/');
+                    const size_t dot = candidate.find_last_of('.');
+                    if (dot == std::string::npos || candidate.substr(dot) != ".pmg") continue;
+                    const std::string dir = slash == std::string::npos
+                        ? std::string() : candidate.substr(0, slash + 1);
+                    const size_t base = slash == std::string::npos ? 0 : slash + 1;
+                    const std::string stem = candidate.substr(base, dot - base);
+                    if (dir != selectedDir || stem.size() <= selectedStem.size() ||
+                        stem.compare(0, selectedStem.size(), selectedStem) != 0 ||
+                        stem[selectedStem.size()] != '_') continue;
+                    ets1::StaticMesh component;
+                    std::string componentError;
+                    if (!ets1::loadPmgStaticMesh(gameArchive, entry.name, component, &componentError)) {
+                        LOGI("Showroom sibling PMG skipped %s: %s", entry.name.c_str(), componentError.c_str());
+                        continue;
+                    }
+                    if (!ets1::appendStaticMesh(pendingLobbyMesh, component, &componentError)) {
+                        LOGI("Showroom sibling PMG not merged %s: %s", entry.name.c_str(), componentError.c_str());
+                        continue;
+                    }
+                    ++mergedComponents;
+                    LOGI("Showroom sibling PMG merged: %s vertices=%zu indices=%zu",
+                         entry.name.c_str(), component.positions.size() / 3, component.indices.size());
+                    ets1::appendGameLog(storagePaths, "Showroom component merged: " + entry.name);
+                }
+                LOGI("Showroom merged component count: %zu", mergedComponents);
+            }
             // Inventory companions beside the selected truck model. This does not guess
             // binary PMD/MAT layouts; it records real archive paths for the next parser stage.
             if (hasLobbyMesh) {
