@@ -69,7 +69,7 @@ int main(){
      std::remove(legacyPath);
    }
  }
- if(!ok)std::cerr<<"PMG parser test failed: "<<error<<'\\n';
+ if(!ok)std::cerr<<"PMG parser test failed: "<<error<<'\n';
  else std::cout<<"PMG 0x14 and legacy 0x11 static geometry tests passed\\n";
  return ok?0:1;
 }
