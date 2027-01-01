@@ -30,6 +30,77 @@ bool range(size_t offset, size_t bytes, size_t begin, size_t poolSize, size_t fi
 }
 void fail(std::string* error,const char* message){if(error)*error=message;}
 
+std::string token38(const std::vector<uint8_t>& b,size_t p){
+    uint64_t value=static_cast<uint64_t>(u32(b,p))|
+        (static_cast<uint64_t>(u32(b,p+4))<<32);
+    static const char alphabet[]="\0" "0123456789" "abcdefghijklmnopqrstuvwxyz" "_";
+    std::string result;
+    while(value){const uint64_t digit=value%38u;result.push_back(alphabet[digit]);value/=38u;}
+    return result;
+}
+bool appendPiece14(const std::vector<uint8_t>& b,size_t piece,
+                   size_t vertexPool,size_t vertexPoolSize,
+                   size_t indexPool,size_t indexPoolSize,
+                   StaticMesh& mesh,std::string* error,uint32_t pieceIndex){
+    const size_t firstIndex=mesh.indices.size();
+    const int32_t edges=i32(b,piece),verts=i32(b,piece+4),uvWidth=i32(b,piece+12);
+    const int32_t pos=i32(b,piece+64),normal=i32(b,piece+68),uv=i32(b,piece+72);
+    const int32_t color=i32(b,piece+76),factor=i32(b,piece+80),tangent=i32(b,piece+84);
+    const int32_t boneIndex=i32(b,piece+88),boneWeight=i32(b,piece+92),indices=i32(b,piece+96);
+    if(edges<3||edges%3!=0||verts<3||verts>1000000)return true;
+    if(pos<0){fail(error,"PMG 0x14 piece has no position stream");return false;}
+    if(uvWidth<0||uvWidth>4){fail(error,"PMG 0x14 piece has invalid texture-coordinate width");return false;}
+    if((boneIndex!=-1)!=(boneWeight!=-1)){fail(error,"PMG 0x14 piece has an incomplete skin stream pair");return false;}
+    // SCS 0x14 stores all present vertex attributes interleaved. Each descriptor
+    // offset is the attribute's first byte within the shared vertex pool; the
+    // per-vertex advance is the sum of all enabled stream widths.
+    size_t stride=0;
+    const size_t posRel=pos>=0?stride:0; if(pos>=0)stride+=12;
+    const size_t normalRel=normal>=0?stride:0; if(normal>=0)stride+=12;
+    const size_t tangentRel=tangent>=0?stride:0; if(tangent>=0)stride+=16;
+    const size_t uvRel=uv>=0?stride:0; if(uv>=0){if(uvWidth==0){fail(error,"PMG 0x14 UV stream has zero channels");return false;}stride+=static_cast<size_t>(uvWidth)*8u;}
+    const size_t colorRel=color>=0?stride:0; if(color>=0)stride+=4;
+    const size_t factorRel=factor>=0?stride:0; if(factor>=0)stride+=4;
+    if(boneIndex>=0)stride+=4;
+    if(boneWeight>=0)stride+=4;
+    if(stride==0){fail(error,"PMG 0x14 piece has an empty vertex layout");return false;}
+    if(boneIndex>=0){return true;} // skinned geometry is not yet CPU-skinned for the lobby.
+    const size_t vertexCount=static_cast<size_t>(verts),triangleCount=static_cast<size_t>(edges/3);
+    const size_t oldVertexCount=mesh.positions.size()/3;
+    if(oldVertexCount+vertexCount>65535){fail(error,"PMG mesh exceeds the 16-bit OpenGL ES 2 index limit");return false;}
+    const auto check=[&](int32_t offset,size_t rel,size_t width,const char* message)->bool{
+        if(offset==-1)return true;
+        const uint64_t bytes=static_cast<uint64_t>(vertexCount-1u)*stride+rel+width;
+        if(offset<0||!range(static_cast<size_t>(offset),static_cast<size_t>(bytes),vertexPool,vertexPoolSize,b.size())){
+            fail(error,message);return false;
+        }
+        return true;
+    };
+    if(!check(pos,posRel,12,"PMG 0x14 position stream exceeds vertex pool")||
+       !check(normal,normalRel,12,"PMG 0x14 normal stream exceeds vertex pool")||
+       !check(tangent,tangentRel,16,"PMG 0x14 tangent stream exceeds vertex pool")||
+       !check(uv,uvRel,static_cast<size_t>(uvWidth)*8u,"PMG 0x14 UV stream exceeds vertex pool")||
+       !check(color,colorRel,4,"PMG 0x14 color stream exceeds vertex pool")||
+       !check(factor,factorRel,4,"PMG 0x14 factor stream exceeds vertex pool"))return false;
+    if(indices<0||!range(static_cast<size_t>(indices),triangleCount*6u,indexPool,indexPoolSize,b.size())){
+        fail(error,"PMG 0x14 triangle indices exceed index pool");return false;
+    }
+    mesh.positions.reserve(mesh.positions.size()+vertexCount*3u);
+    mesh.normals.reserve(mesh.normals.size()+vertexCount*3u);
+    mesh.texcoords.reserve(mesh.texcoords.size()+vertexCount*2u);
+    for(size_t n=0;n<vertexCount;++n){
+        const size_t base=static_cast<size_t>(pos)+n*stride+posRel;
+        for(size_t k=0;k<3;++k){const float v=f32(b,base+k*4u);if(!std::isfinite(v)){fail(error,"PMG position stream contains a non-finite value");return false;}mesh.positions.push_back(v);}
+        if(normal>=0){const size_t at=static_cast<size_t>(normal)+n*stride+normalRel;for(size_t k=0;k<3;++k){const float v=f32(b,at+k*4u);if(!std::isfinite(v)){fail(error,"PMG normal stream contains a non-finite value");return false;}mesh.normals.push_back(v);}}
+        else mesh.normals.insert(mesh.normals.end(),{0.f,0.f,0.f});
+        if(uv>=0){const size_t at=static_cast<size_t>(uv)+n*stride+uvRel;const float u=f32(b,at),v=f32(b,at+4u);if(!std::isfinite(u)||!std::isfinite(v)){fail(error,"PMG UV stream contains a non-finite value");return false;}mesh.texcoords.push_back(u);mesh.texcoords.push_back(v);}
+        else mesh.texcoords.insert(mesh.texcoords.end(),{0.f,0.f});
+    }
+    for(size_t n=0;n<triangleCount;++n){const size_t at=static_cast<size_t>(indices)+n*6u;for(size_t k=0;k<3;++k){const uint16_t index=u16(b,at+k*2u);if(index>=static_cast<uint32_t>(verts)){fail(error,"PMG contains an out-of-range triangle index");return false;}mesh.indices.push_back(static_cast<uint16_t>(oldVertexCount+index));}}
+    const size_t added=mesh.indices.size()-firstIndex;
+    if(added)mesh.sections.push_back({static_cast<uint32_t>(firstIndex),static_cast<uint32_t>(added),pieceIndex});
+    return true;
+}
 bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
                  bool v14, size_t vertexPool, size_t vertexPoolSize,
                  size_t indexPool, size_t indexPoolSize,
@@ -156,24 +227,59 @@ bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
     const uint32_t version=u32(b,0);
     if(version==0x506d6714u) {
         if(b.size()<104) {fail(error,"PMG 0x14 header is truncated");return false;}
-        const int32_t pieces=i32(b,4);
-        const int32_t pieceOffset=i32(b,76);
-        const int32_t vertexOffset=i32(b,88);
-        const int32_t vertexSize=i32(b,92);
-        const int32_t indexOffset=i32(b,96);
-        const int32_t indexSize=i32(b,100);
-        if(pieces<0||pieces>10000||pieceOffset<104||vertexOffset<0||vertexSize<0||
-           indexOffset<0||indexSize<0||
-           !range(static_cast<size_t>(pieceOffset),static_cast<size_t>(pieces)*100,0,b.size(),b.size())||
+        const int32_t pieces=i32(b,4),parts=i32(b,8),bones=i32(b,12),locators=i32(b,20);
+        const int32_t skeletonOffset=i32(b,64),partsOffset=i32(b,68),locatorsOffset=i32(b,72);
+        const int32_t pieceOffset=i32(b,76),stringOffset=i32(b,80),stringSize=i32(b,84);
+        const int32_t vertexOffset=i32(b,88),vertexSize=i32(b,92),indexOffset=i32(b,96),indexSize=i32(b,100);
+        if(pieces<0||pieces>10000||parts<0||parts>10000||bones<0||bones>10000||locators<0||locators>10000||
+           pieceOffset<104||vertexOffset<0||vertexSize<0||indexOffset<0||indexSize<0||
+           stringOffset<0||stringSize<0||
+           !range(static_cast<size_t>(pieceOffset),static_cast<size_t>(pieces)*100u,0,b.size(),b.size())||
            !range(static_cast<size_t>(vertexOffset),static_cast<size_t>(vertexSize),0,b.size(),b.size())||
-           !range(static_cast<size_t>(indexOffset),static_cast<size_t>(indexSize),0,b.size(),b.size())) {
-            fail(error,"PMG 0x14 header contains invalid offsets or counts");return false;
+           !range(static_cast<size_t>(indexOffset),static_cast<size_t>(indexSize),0,b.size(),b.size())||
+           (parts&& (partsOffset<104||!range(static_cast<size_t>(partsOffset),static_cast<size_t>(parts)*24u,0,b.size(),b.size())))||
+           (bones&& (skeletonOffset<104||!range(static_cast<size_t>(skeletonOffset),static_cast<size_t>(bones)*200u,0,b.size(),b.size())))||
+           (locators&& (locatorsOffset<104||!range(static_cast<size_t>(locatorsOffset),static_cast<size_t>(locators)*44u,0,b.size(),b.size())))||
+           (stringSize&& !range(static_cast<size_t>(stringOffset),static_cast<size_t>(stringSize),0,b.size(),b.size()))){
+            fail(error,"PMG 0x14 header contains invalid section offsets or counts");return false;
         }
-        for(int32_t i=0;i<pieces;i++) {
-            if(!appendPiece(b,static_cast<size_t>(pieceOffset)+static_cast<size_t>(i)*100,true,
+        for(int32_t i=0;i<parts;++i){
+            const size_t at=static_cast<size_t>(partsOffset)+static_cast<size_t>(i)*24u;
+            StaticMeshPart part;part.name=token38(b,at);const int32_t pc=i32(b,at+8),pi=i32(b,at+12),lc=i32(b,at+16),li=i32(b,at+20);
+            if(pc<0||pi<0||lc<0||li<0||static_cast<uint64_t>(pi)+pc>static_cast<uint32_t>(pieces)||static_cast<uint64_t>(li)+lc>static_cast<uint32_t>(locators)){
+                fail(error,"PMG 0x14 part references an invalid piece or locator range");return false;
+            }
+            part.firstPiece=static_cast<uint32_t>(pi);part.pieceCount=static_cast<uint32_t>(pc);
+            part.firstLocator=static_cast<uint32_t>(li);part.locatorCount=static_cast<uint32_t>(lc);
+            mesh.parts.push_back(std::move(part));
+        }
+        for(int32_t i=0;i<locators;++i){
+            const size_t at=static_cast<size_t>(locatorsOffset)+static_cast<size_t>(i)*44u;
+            StaticMeshLocator locator;locator.name=token38(b,at);
+            for(size_t k=0;k<3;++k){locator.position[k]=f32(b,at+8u+k*4u);if(!std::isfinite(locator.position[k])){fail(error,"PMG locator position is non-finite");return false;}}
+            locator.scale=f32(b,at+20u);if(!std::isfinite(locator.scale)||locator.scale<=0.f){fail(error,"PMG locator scale is invalid");return false;}
+            for(size_t k=0;k<4;++k){locator.rotation[k]=f32(b,at+24u+k*4u);if(!std::isfinite(locator.rotation[k])){fail(error,"PMG locator rotation is non-finite");return false;}}
+            const int32_t hookup=i32(b,at+40u);
+            if(hookup!=-1){
+                if(hookup<0||stringSize<=0||static_cast<uint32_t>(hookup)>=static_cast<uint32_t>(stringSize)){fail(error,"PMG locator hookup offset is outside string pool");return false;}
+                const size_t begin=static_cast<size_t>(stringOffset)+static_cast<size_t>(hookup),end=static_cast<size_t>(stringOffset)+static_cast<size_t>(stringSize);
+                size_t finish=begin;while(finish<end&&b[finish]!=0&&finish-begin<=4096)++finish;
+                if(finish==end||finish-begin>4096){fail(error,"PMG locator hookup string is unterminated");return false;}
+                locator.hookup.assign(reinterpret_cast<const char*>(b.data()+begin),finish-begin);
+            }
+            mesh.locators.push_back(std::move(locator));
+        }
+        for(int32_t i=0;i<bones;++i){
+            const size_t at=static_cast<size_t>(skeletonOffset)+static_cast<size_t>(i)*200u;
+            StaticMeshBone bone;bone.name=token38(b,at);
+            for(size_t k=0;k<16;++k){bone.transform[k]=f32(b,at+8u+k*4u);bone.inverseTransform[k]=f32(b,at+72u+k*4u);if(!std::isfinite(bone.transform[k])||!std::isfinite(bone.inverseTransform[k])){fail(error,"PMG bone matrix contains non-finite values");return false;}}
+            bone.parent=b[at+196u];if(bone.parent!=0xffu&&bone.parent>=static_cast<uint8_t>(bones)){fail(error,"PMG bone parent index is invalid");return false;}
+            mesh.bones.push_back(std::move(bone));
+        }
+        for(int32_t i=0;i<pieces;i++){
+            if(!appendPiece14(b,static_cast<size_t>(pieceOffset)+static_cast<size_t>(i)*100u,
                 static_cast<size_t>(vertexOffset),static_cast<size_t>(vertexSize),
-                static_cast<size_t>(indexOffset),static_cast<size_t>(indexSize),
-                0,0,0,0,0,0,mesh,error,static_cast<uint32_t>(i))) return false;
+                static_cast<size_t>(indexOffset),static_cast<size_t>(indexSize),mesh,error,static_cast<uint32_t>(i)))return false;
         }
     } else if(version==0x506d6711u || version==0x506d6713u) {
         if(b.size()<116) {fail(error,"PMG 0x11/0x13 header is truncated");return false;}
