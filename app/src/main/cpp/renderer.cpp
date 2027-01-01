@@ -917,7 +917,8 @@ void touchImpl(float x,float y,int action,GraphicsSettings& s){
     if(lobbyPage==0){
       if(ux>=800&&uy>=20&&uy<=75){lobbyPage=6;browserPage=0;return;}
       if(ux>=28&&ux<=208&&uy>=20&&uy<=75){lobbyPage=8;return;}
-      if(uy>=448&&uy<=585){
+      // Keep the menu hit area only 1% taller than its current bounds; label size stays unchanged.
+      if(uy>=447.3f&&uy<=585.7f){
         if(ux<205){lobbyPage=5;}
         else if(ux<420){lobbyPage=2;}
         else if(ux<625){lobbyPage=1;selectedTab=0;}
