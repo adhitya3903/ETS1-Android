@@ -53,23 +53,25 @@ int main(){
  if(ok) {
    // Build a separate legacy-layout fixture: its 116-byte header and
    // 104-byte piece descriptor place geometry after the descriptor table.
-   std::vector<uint8_t> legacyModel(262,0);
+   std::vector<uint8_t> legacyModel(286,0);
    put32(legacyModel,0,0x506d6711u);
    put32(legacyModel,4,1);
    put32(legacyModel,72,116);
    put32(legacyModel,92,220); put32(legacyModel,96,36);
-   put32(legacyModel,100,256); put32(legacyModel,104,0);
-   put32(legacyModel,108,256); put32(legacyModel,112,6);
+   put32(legacyModel,100,256); put32(legacyModel,104,24);
+   put32(legacyModel,108,280); put32(legacyModel,112,6);
    const size_t lp=116;
-   put32(legacyModel,lp,3); put32(legacyModel,lp+4,3);
+   put32(legacyModel,lp,3); put32(legacyModel,lp+4,3); put32(legacyModel,lp+12,1);
    put32(legacyModel,lp+60,0xffffffff); put32(legacyModel,lp+64,220);
-   put32(legacyModel,lp+68,0xffffffff); put32(legacyModel,lp+72,0xffffffff);
+   put32(legacyModel,lp+68,0xffffffff); put32(legacyModel,lp+72,256);
    put32(legacyModel,lp+76,0xffffffff); put32(legacyModel,lp+80,0xffffffff);
-   put32(legacyModel,lp+84,0xffffffff); put32(legacyModel,lp+88,256);
+   put32(legacyModel,lp+84,0xffffffff); put32(legacyModel,lp+88,280);
    put32(legacyModel,lp+92,0xffffffff); put32(legacyModel,lp+96,0xffffffff);
    const float lv[9]={-1.f,0.f,0.f,1.f,0.f,0.f,0.f,1.f,0.f};
    for(size_t i=0;i<9;i++){uint32_t bits=0;std::memcpy(&bits,&lv[i],4);put32(legacyModel,220+i*4,bits);}
-   put16(legacyModel,256,0); put16(legacyModel,258,1); put16(legacyModel,260,2);
+   const float luv[6]={0.f,0.f,1.f,0.f,0.5f,1.f};
+   for(size_t i=0;i<6;i++){uint32_t bits=0;std::memcpy(&bits,&luv[i],4);put32(legacyModel,256+i*4,bits);}
+   put16(legacyModel,280,0); put16(legacyModel,282,1); put16(legacyModel,284,2);
    const auto legacyZip=makeArchive(legacyModel);
    char legacyPath[]="/tmp/ets1_pmg_legacy_test_XXXXXX";
    const int legacyFd=mkstemp(legacyPath);
@@ -81,7 +83,7 @@ int main(){
      ets1::StaticMesh legacyMesh;
      ok=legacyArchive.open(legacyPath,&error)&&
         ets1::loadPmgStaticMesh(legacyArchive,"vehicle/test/model.pmg",legacyMesh,&error)&&
-        legacyMesh.positions.size()==9&&legacyMesh.indices.size()==3&&legacyMesh.sections.size()==1;
+        legacyMesh.positions.size()==9&&legacyMesh.indices.size()==3&&legacyMesh.texcoords.size()==6&&legacyMesh.texcoords[2]==1.f&&legacyMesh.texcoords[5]==1.f&&legacyMesh.sections.size()==1;
      legacyArchive.close();
      std::remove(legacyPath);
    }
