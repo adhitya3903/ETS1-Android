@@ -125,25 +125,25 @@ int main(){
  if(ok) {
    // Build a separate legacy-layout fixture: its 116-byte header and
    // 104-byte piece descriptor place geometry after the descriptor table.
-   std::vector<uint8_t> legacyModel(286,0);
+   std::vector<uint8_t> legacyModel(346,0);
    put32(legacyModel,0,0x506d6711u);
    put32(legacyModel,4,1);
    put32(legacyModel,72,116);
-   put32(legacyModel,92,220); put32(legacyModel,96,36);
-   put32(legacyModel,100,256); put32(legacyModel,104,24);
-   put32(legacyModel,108,280); put32(legacyModel,112,6);
+   put32(legacyModel,92,220); put32(legacyModel,96,60);
+   put32(legacyModel,100,280); put32(legacyModel,104,60);
+   put32(legacyModel,108,340); put32(legacyModel,112,6);
    const size_t lp=116;
    put32(legacyModel,lp,3); put32(legacyModel,lp+4,3); put32(legacyModel,lp+12,1);
    put32(legacyModel,lp+60,0xffffffff); put32(legacyModel,lp+64,220);
-   put32(legacyModel,lp+68,0xffffffff); put32(legacyModel,lp+72,256);
+   put32(legacyModel,lp+68,0xffffffff); put32(legacyModel,lp+72,280);
    put32(legacyModel,lp+76,0xffffffff); put32(legacyModel,lp+80,0xffffffff);
-   put32(legacyModel,lp+84,0xffffffff); put32(legacyModel,lp+88,280);
+   put32(legacyModel,lp+84,0xffffffff); put32(legacyModel,lp+88,340);
    put32(legacyModel,lp+92,0xffffffff); put32(legacyModel,lp+96,0xffffffff);
    const float lv[9]={-1.f,0.f,0.f,1.f,0.f,0.f,0.f,1.f,0.f};
-   for(size_t i=0;i<9;i++){uint32_t bits=0;std::memcpy(&bits,&lv[i],4);put32(legacyModel,220+i*4,bits);}
+   for(size_t vertex=0;vertex<3;vertex++)for(size_t axis=0;axis<3;axis++){uint32_t bits=0;std::memcpy(&bits,&lv[vertex*3+axis],4);put32(legacyModel,220+vertex*20+axis*4,bits);}
    const float luv[6]={0.f,0.f,1.f,0.f,0.5f,1.f};
-   for(size_t i=0;i<6;i++){uint32_t bits=0;std::memcpy(&bits,&luv[i],4);put32(legacyModel,256+i*4,bits);}
-   put16(legacyModel,280,0); put16(legacyModel,282,1); put16(legacyModel,284,2);
+   for(size_t vertex=0;vertex<3;vertex++)for(size_t axis=0;axis<2;axis++){uint32_t bits=0;std::memcpy(&bits,&luv[vertex*2+axis],4);put32(legacyModel,280+vertex*20+axis*4,bits);}
+   put16(legacyModel,340,0); put16(legacyModel,342,1); put16(legacyModel,344,2);
    const auto legacyZip=makeArchive(legacyModel);
    char legacyPath[]="/tmp/ets1_pmg_legacy_test_XXXXXX";
    const int legacyFd=mkstemp(legacyPath);
