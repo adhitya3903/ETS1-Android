@@ -34,6 +34,7 @@ struct StaticMeshBone {
     uint8_t parent = 0xff;
 };
 struct StaticMesh {
+    uint32_t formatVersion = 0;
     std::vector<float> positions; // xyz
     std::vector<float> normals;   // xyz, zero-filled when absent
     std::vector<float> texcoords; // uv, zero-filled when absent
@@ -47,6 +48,7 @@ struct StaticMesh {
     std::array<float,16> transform = {1.f,0.f,0.f,0.f, 0.f,1.f,0.f,0.f,
                                       0.f,0.f,1.f,0.f, 0.f,0.f,0.f,1.f};
     void clear() {
+        formatVersion=0;
         positions.clear(); normals.clear(); texcoords.clear(); indices.clear(); sections.clear();
         parts.clear(); locators.clear(); bones.clear();
         transform = {1.f,0.f,0.f,0.f, 0.f,1.f,0.f,0.f,
