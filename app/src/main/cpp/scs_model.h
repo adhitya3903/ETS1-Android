@@ -53,6 +53,12 @@ struct StaticMesh {
 };
 bool loadPmgStaticMesh(const ScsArchive& archive, const std::string& path,
                        StaticMesh& mesh, std::string* error = nullptr);
+bool extractStaticMeshPart(const StaticMesh& source, const std::string& partName,
+                           StaticMesh& out, std::string* error = nullptr);
+void setMeshTransformFromLocator(StaticMesh& mesh, const StaticMeshLocator& locator);
+bool applyPartVisibility(StaticMesh& mesh, uint32_t componentPieceBase,
+                         const std::vector<bool>& partVisibility,
+                         std::string* error = nullptr);
 bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source,
                       std::string* error = nullptr);
 }
