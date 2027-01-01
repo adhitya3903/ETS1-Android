@@ -540,7 +540,7 @@ bool appendStaticMesh(StaticMesh& destination, const StaticMesh& source, std::st
         part.firstPiece+=pieceBase;part.firstLocator+=locatorBase;part.componentPieceBase=pieceBase;
         destination.parts.push_back(std::move(part));
     }
-    destination.locators.insert(destination.locators.end(),source.locators.begin(),source.locators.end());
+    for(auto locator:source.locators){locator.componentPieceBase=pieceBase;destination.locators.push_back(std::move(locator));}
     destination.bones.insert(destination.bones.end(),source.bones.begin(),source.bones.end());
     return true;
 }
