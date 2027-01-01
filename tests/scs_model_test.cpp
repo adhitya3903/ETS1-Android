@@ -67,7 +67,7 @@ int main(){
    for(size_t i=0;i<8;i++){uint32_t bits=0;std::memcpy(&bits,&locatorValues[i],4);put32(metadataModel,locatorAt+8+i*4,bits);}
    put32(metadataModel,locatorAt+40,0);
    const char hookup[]="wheel";std::memcpy(metadataModel.data()+stringAt,hookup,sizeof(hookup));
-   put32(metadataModel,pieceAt,3);put32(metadataModel,pieceAt+4,3);put32(metadataModel,pieceAt+12,0);
+   put32(metadataModel,pieceAt,3);put32(metadataModel,pieceAt+4,3);put32(metadataModel,pieceAt+12,0);put32(metadataModel,pieceAt+16,2);
    put32(metadataModel,pieceAt+64,vertexAt);put32(metadataModel,pieceAt+68,vertexAt+12);
    put32(metadataModel,pieceAt+72,0xffffffff);put32(metadataModel,pieceAt+76,0xffffffff);
    put32(metadataModel,pieceAt+80,0xffffffff);put32(metadataModel,pieceAt+84,0xffffffff);
@@ -86,6 +86,7 @@ int main(){
      ok=metadataArchive.open(metadataPath,&metadataError)&&
         ets1::loadPmgStaticMesh(metadataArchive,"vehicle/test/model.pmg",metadataMesh,&metadataError)&&
         metadataMesh.positions.size()==9&&metadataMesh.normals.size()==9&&metadataMesh.normals[5]==1.f&&
+        metadataMesh.sections.size()==1&&metadataMesh.sections[0].materialIndex==2&&
         metadataMesh.parts.size()==1&&metadataMesh.parts[0].name=="wheel"&&metadataMesh.parts[0].pieceCount==1&&
         metadataMesh.locators.size()==1&&metadataMesh.locators[0].name=="wheel_left"&&
         metadataMesh.locators[0].hookup=="wheel"&&metadataMesh.locators[0].position[0]==-1.f&&
@@ -141,7 +142,7 @@ int main(){
    for(size_t i=0;i<8;i++){uint32_t bits=0;std::memcpy(&bits,&legacyLocator[i],4);put32(legacyModel,llocator+8+i*4,bits);}
    put32(legacyModel,llocator+40,0);
    const char legacyHookup[]="wheel";std::memcpy(legacyModel.data()+lstrings,legacyHookup,sizeof(legacyHookup));
-   put32(legacyModel,lp,3);put32(legacyModel,lp+4,3);put32(legacyModel,lp+12,1);
+   put32(legacyModel,lp,3);put32(legacyModel,lp+4,3);put32(legacyModel,lp+12,1);put32(legacyModel,lp+20,3);
    put32(legacyModel,lp+60,0xffffffff);put32(legacyModel,lp+64,lgeometry);
    put32(legacyModel,lp+68,0xffffffff);put32(legacyModel,lp+72,luvpool);
    put32(legacyModel,lp+76,0xffffffff);put32(legacyModel,lp+80,0xffffffff);
@@ -163,7 +164,7 @@ int main(){
      ets1::StaticMesh legacyMesh;
      ok=legacyArchive.open(legacyPath,&error)&&
         ets1::loadPmgStaticMesh(legacyArchive,"vehicle/test/model.pmg",legacyMesh,&error)&&
-        legacyMesh.positions.size()==9&&legacyMesh.indices.size()==3&&legacyMesh.texcoords.size()==6&&legacyMesh.texcoords[2]==1.f&&legacyMesh.texcoords[5]==1.f&&legacyMesh.sections.size()==1&&
+        legacyMesh.positions.size()==9&&legacyMesh.indices.size()==3&&legacyMesh.texcoords.size()==6&&legacyMesh.texcoords[2]==1.f&&legacyMesh.texcoords[5]==1.f&&legacyMesh.sections.size()==1&&legacyMesh.sections[0].materialIndex==3&&
          legacyMesh.parts.size()==1&&legacyMesh.parts[0].name=="wheel"&&
          legacyMesh.locators.size()==1&&legacyMesh.locators[0].name=="wheel_f_0_0"&&legacyMesh.locators[0].hookup=="wheel";
      legacyArchive.close();
@@ -212,6 +213,12 @@ int main(){
    ok=ets1::applyPartVisibility(visibilityMesh,0,std::vector<bool>{false,true},&error)&&
       visibilityMesh.sections.size()==1&&visibilityMesh.sections[0].pieceIndex==1&&
       visibilityMesh.indices.size()==3&&visibilityMesh.indices[0]==3;
+   if(ok){
+     ets1::StaticMesh extracted;
+     ok=ets1::extractStaticMeshPart(visibilityMesh,"chassis",extracted,&error)&&
+        extracted.positions.size()==9&&extracted.indices.size()==3&&
+        extracted.sections.size()==1&&extracted.sections[0].pieceIndex==1;
+   }
  }
  if(!ok)std::cerr<<"PMG parser test failed: "<<error<<'\n';
  else std::cout<<"PMG 0x14 and legacy 0x11 static geometry tests passed\n";
