@@ -546,30 +546,25 @@ static void loadGameData(std::string filesPath) {
                 const std::string normalizedName = normalizedAssetPath(entry.name);
                 const size_t dot = normalizedName.find_last_of('.');
                 if (dot == std::string::npos || normalizedName.substr(dot) != ".pmg") continue;
-                // A showroom vehicle must come from ETS1's truck asset tree.
-                // Broad substring matching ("truck" in a map/building asset name)
-                // previously admitted scenery PMGs and could display a warehouse.
-                const bool inTruckAssetTree =
-                    normalizedName.rfind("vehicle/truck/", 0) == 0 ||
-                    normalizedName.find("/vehicle/truck/") != std::string::npos;
-                if (inTruckAssetTree) {
-                    const std::string filename = normalizedName.substr(normalizedName.find_last_of('/') + 1);
-                    const bool sceneryLike =
-                        filename.find("building") != std::string::npos ||
-                        filename.find("garage") != std::string::npos ||
-                        filename.find("dealer") != std::string::npos ||
-                        filename.find("showroom") != std::string::npos ||
-                        filename.find("truckstop") != std::string::npos;
-                    if (!sceneryLike) truckModels.push_back(entry.name);
-                }
+                fallbackModels.push_back(entry.name);
+                if (normalizedName.find("vehicle/truck/") != std::string::npos ||
+                    normalizedName.rfind("vehicle/truck", 0) == 0 ||
+                    normalizedName.find("/truck/") != std::string::npos ||
+                    normalizedName.find("truck") != std::string::npos)
+                    truckModels.push_back(entry.name);
             }
             const size_t truckCandidateCount = truckModels.size();
-            // Never fall back to arbitrary world/scenery geometry. If no valid
-            // truck model exists, leave the showroom vehicle area empty and log why.
-            LOGI("Showroom discovery: truck-tree PMG candidates=%zu (all archive PMGs=%zu)",
+            // Keep non-truck PMGs as a last-resort compatibility fallback only.
+            // They must never outscore a valid truck body just because a building
+            // or map prop happens to contain more triangles.
+            for (const auto& candidate : fallbackModels) {
+                if (std::find(truckModels.begin(), truckModels.end(), candidate) == truckModels.end())
+                    truckModels.push_back(candidate);
+            }
+            LOGI("Showroom discovery: PMG candidates=%zu (archive total=%zu)",
                  truckModels.size(), fallbackModels.size());
-            ets1::appendGameLog(storagePaths, "Showroom truck-tree PMG candidates: " +
-                std::to_string(truckModels.size()) + " (all archive PMGs=" +
+            ets1::appendGameLog(storagePaths, "Showroom PMG candidates: " +
+                std::to_string(truckModels.size()) + " (archive total=" +
                 std::to_string(fallbackModels.size()) + ")");
             // Build companion statistics once. The previous comparator rescanned every
             // archive entry for every PMG comparison (O(PMG log PMG * archive)),
@@ -628,10 +623,6 @@ static void loadGameData(std::string filesPath) {
                                          const char* category) {
                 size_t probed = 0;
                 for (const auto& path : models) {
-                    // Candidate order is deliberate: exact PMD companions and the
-                    // canonical model.pmg rank first. Do not replace that body with
-                    // a larger accessory or an unrelated mesh later in the scan.
-                    if (hasLobbyMesh) break;
                     if (probed >= kMaxShowroomPmgProbes) break;
                     ++probed;
                     std::string modelError;
@@ -670,9 +661,8 @@ static void loadGameData(std::string filesPath) {
                 truckModels.begin() + static_cast<std::ptrdiff_t>(truckCandidateCount));
             probeModels(truckOnlyModels,"truck");
             if (!hasLobbyMesh) {
-                LOGE("No compatible truck PMG decoded; scenery fallback is disabled");
-                ets1::appendGameLog(storagePaths,
-                    "ERROR: no compatible truck PMG decoded; refusing to display non-truck scenery");
+                LOGE("No truck PMG decoded; trying bounded non-truck PMG fallback");
+                probeModels(fallbackModels,"fallback");
             }
             if (hasLobbyMesh) {
                 LOGI("Lobby PMG selected: %s format=0x%08X vertices=%zu indices=%zu sections=%zu parts=%zu locators=%zu bones=%zu",
