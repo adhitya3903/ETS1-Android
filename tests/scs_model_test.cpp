@@ -51,6 +51,27 @@ int main(){
  ok=ok&&mesh.positions.size()==9&&mesh.indices.size()==3&&mesh.indices[2]==2&&mesh.positions[3]==1.f&&mesh.sections.size()==1&&mesh.sections[0].firstIndex==0&&mesh.sections[0].indexCount==3&&mesh.sections[0].pieceIndex==0;
  archive.close();std::remove(path);
  if(ok) {
+   // Reject NaN coordinates before they can poison showroom bounds or GPU buffers.
+   std::vector<uint8_t> invalidModel=model;
+   put32(invalidModel,204,0x7fc00000u);
+   const auto invalidZip=makeArchive(invalidModel);
+   char invalidPath[]="/tmp/ets1_pmg_invalid_test_XXXXXX";
+   const int invalidFd=mkstemp(invalidPath);
+   if(invalidFd<0) ok=false;
+   else {
+     close(invalidFd);
+     {std::ofstream out(invalidPath,std::ios::binary);out.write(reinterpret_cast<const char*>(invalidZip.data()),static_cast<std::streamsize>(invalidZip.size()));}
+     ets1::ScsArchive invalidArchive;
+     ets1::StaticMesh invalidMesh;
+     std::string invalidError;
+     const bool invalidLoaded=invalidArchive.open(invalidPath,&invalidError)&&
+        ets1::loadPmgStaticMesh(invalidArchive,"vehicle/test/model.pmg",invalidMesh,&invalidError);
+     ok=!invalidLoaded&&invalidError.find("non-finite")!=std::string::npos;
+     invalidArchive.close();
+     std::remove(invalidPath);
+   }
+ }
+ if(ok) {
    // Build a separate legacy-layout fixture: its 116-byte header and
    // 104-byte piece descriptor place geometry after the descriptor table.
    std::vector<uint8_t> legacyModel(286,0);
