@@ -356,6 +356,32 @@ struct PendingMusicCandidate {
 static std::vector<PendingMusicCandidate> pendingMusicCandidates;
 static std::atomic<bool> musicDataReady{false};
 static bool hasLobbyMesh = false;
+// Runtime budgets follow guest-visible RAM/GPU capabilities. These values are
+// conservative ceilings, not emulator-specific overrides.
+static size_t runtimeMusicBudgetBytes = 16u * 1024u * 1024u;
+static size_t runtimeTextureBudgetBytes = 8u * 1024u * 1024u;
+static size_t runtimeDetachedMeshBudgetBytes = 8u * 1024u * 1024u;
+static size_t runtimeMaxMusicCandidates = 2u;
+
+static void configureRuntimeBudgets(const ets1::DeviceCapabilities& device) {
+    const int memoryClass = device.memoryClassMb;
+    if (memoryClass < 512 || device.softwareRenderer) {
+        runtimeMusicBudgetBytes = 8u * 1024u * 1024u;
+        runtimeTextureBudgetBytes = 6u * 1024u * 1024u;
+        runtimeDetachedMeshBudgetBytes = 4u * 1024u * 1024u;
+        runtimeMaxMusicCandidates = 2u;
+    } else if (memoryClass < 1024 || device.maxTextureSize < 4096) {
+        runtimeMusicBudgetBytes = 16u * 1024u * 1024u;
+        runtimeTextureBudgetBytes = 12u * 1024u * 1024u;
+        runtimeDetachedMeshBudgetBytes = 8u * 1024u * 1024u;
+        runtimeMaxMusicCandidates = 3u;
+    } else {
+        runtimeMusicBudgetBytes = 32u * 1024u * 1024u;
+        runtimeTextureBudgetBytes = 24u * 1024u * 1024u;
+        runtimeDetachedMeshBudgetBytes = 16u * 1024u * 1024u;
+        runtimeMaxMusicCandidates = 4u;
+    }
+}
 
 // berjalan di thread terpisah: tidak boleh memanggil OpenGL di sini
 static void loadGameData(std::string filesPath) {
@@ -436,12 +462,11 @@ static void loadGameData(std::string filesPath) {
                          candidate.second.c_str(), candidateBytes.size());
                     continue;
                 }
-                constexpr size_t kMaxMusicCandidates = 4;
-                constexpr size_t kMaxMusicBytes = 96u * 1024u * 1024u;
                 size_t stagedBytes = 0;
                 for (const auto& staged : pendingMusicCandidates) stagedBytes += staged.bytes.size();
-                if (pendingMusicCandidates.size() >= kMaxMusicCandidates ||
-                    candidateBytes.size() > kMaxMusicBytes - std::min(stagedBytes, kMaxMusicBytes)) {
+                if (pendingMusicCandidates.size() >= runtimeMaxMusicCandidates ||
+                    stagedBytes >= runtimeMusicBudgetBytes ||
+                    candidateBytes.size() > runtimeMusicBudgetBytes - stagedBytes) {
                     LOGI("Audio candidate staging limit reached; remaining candidates skipped");
                     break;
                 }
@@ -752,6 +777,27 @@ static void loadGameData(std::string filesPath) {
                     ets1::appendGameLog(storagePaths, "Wheel PMG bounds: " + entry.name +
                         " min=(" + std::to_string(wheelMin[0]) + "," + std::to_string(wheelMin[1]) + "," + std::to_string(wheelMin[2]) +
                         ") max=(" + std::to_string(wheelMax[0]) + "," + std::to_string(wheelMax[1]) + "," + std::to_string(wheelMax[2]) + ")");
+                    if (pendingLobbyWheelMeshes.size() >= 8u) {
+                        LOGI("Showroom detached wheel component limit reached; skipping %s", entry.name.c_str());
+                        continue;
+                    }
+                    size_t detachedBytes = 0;
+                    for (const auto& previousWheel : pendingLobbyWheelMeshes) {
+                        detachedBytes += previousWheel.positions.size() * sizeof(float) +
+                            previousWheel.normals.size() * sizeof(float) +
+                            previousWheel.texcoords.size() * sizeof(float) +
+                            previousWheel.indices.size() * sizeof(uint16_t);
+                    }
+                    const size_t wheelBytes = wheelMesh.positions.size() * sizeof(float) +
+                        wheelMesh.normals.size() * sizeof(float) +
+                        wheelMesh.texcoords.size() * sizeof(float) +
+                        wheelMesh.indices.size() * sizeof(uint16_t);
+                    if (detachedBytes >= runtimeDetachedMeshBudgetBytes ||
+                        wheelBytes > runtimeDetachedMeshBudgetBytes - detachedBytes) {
+                        LOGI("Showroom detached mesh memory budget reached; skipping %s (%zu bytes)",
+                             entry.name.c_str(), wheelBytes);
+                        continue;
+                    }
                     uint32_t wheelPieceBase = 0;
                     for (const auto& section : pendingLobbyMesh.sections)
                         wheelPieceBase = std::max(wheelPieceBase, section.pieceIndex + 1);
@@ -807,7 +853,6 @@ static void loadGameData(std::string filesPath) {
                 pendingLobbyTextures.clear();
                 size_t decodedTextureBytes = 0;
                 constexpr size_t kMaxShowroomMaterials = 12;
-                constexpr size_t kMaxShowroomTextureBytes = 32u * 1024u * 1024u;
                 std::vector<std::pair<std::string, uint32_t>> pmdCandidates;
                 auto pathStem = [](const std::string& path) {
                     const size_t d = path.find_last_of('.');
@@ -911,7 +956,7 @@ static void loadGameData(std::string filesPath) {
                     // One PMD describes this selected PMG. Only fall through to a
                     // neighbouring PMD when this one produced no usable material.
                     if (pendingLobbyTextures.size() >= kMaxShowroomMaterials ||
-                        decodedTextureBytes >= kMaxShowroomTextureBytes) break;
+                        decodedTextureBytes >= runtimeTextureBudgetBytes) break;
                 }
                 if (!resolvedAnyMaterial)
                     LOGI("No supported PMD/MAT/TOBJ/DDS material chain for selected showroom mesh");
@@ -1115,6 +1160,7 @@ static void handleCmd(android_app* app, int32_t cmd) {
         ets1::resizeRenderer(ANativeWindow_getWidth(app->window),
                              ANativeWindow_getHeight(app->window));
         const ets1::DeviceCapabilities device = ets1::detectDeviceCapabilities();
+        configureRuntimeBudgets(device);
         std::string storageError;
         const std::string appFilesPath = app->activity->externalDataPath
             ? app->activity->externalDataPath : app->activity->internalDataPath;
