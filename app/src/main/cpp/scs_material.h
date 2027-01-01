@@ -4,6 +4,21 @@
 #include <string>
 #include <vector>
 namespace ets1 {
+struct PmdPartAttribute {
+    std::string name;
+    uint32_t type = 0;
+    uint32_t valueBits = 0;
+    int32_t intValue = 0;
+    float floatValue = 0.f;
+};
+struct PmdVariantPart {
+    std::vector<PmdPartAttribute> attributes;
+    bool visible = true;
+};
+struct PmdVariant {
+    std::string name;
+    std::vector<PmdVariantPart> parts;
+};
 struct PmdMaterialReferences {
     uint32_t version = 0;
     uint32_t descriptorCount = 0;
@@ -17,6 +32,7 @@ struct PmdMaterialReferences {
     std::vector<std::string> lookNames;
     std::vector<std::string> variantNames;
     std::vector<std::vector<std::string>> materialsByLook;
+    std::vector<PmdVariant> variants;
     std::vector<std::string> materials;
 };
 bool parsePmdMaterialReferences(const std::vector<uint8_t>& bytes, PmdMaterialReferences& out, std::string* error = nullptr);
