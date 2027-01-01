@@ -63,7 +63,7 @@ int main(){
    put64(metadataModel,partAt,token38("wheel"));put32(metadataModel,partAt+8,1);put32(metadataModel,partAt+12,0);
    put32(metadataModel,partAt+16,1);put32(metadataModel,partAt+20,0);
    put64(metadataModel,locatorAt,token38("wheel_left"));
-   const float locatorValues[8]={-1.f,0.f,0.f,1.f,0.f,0.f,0.f,1.f};
+   const float locatorValues[8]={-1.f,0.f,0.f,1.f,1.f,0.f,0.f,0.f};
    for(size_t i=0;i<8;i++){uint32_t bits=0;std::memcpy(&bits,&locatorValues[i],4);put32(metadataModel,locatorAt+8+i*4,bits);}
    put32(metadataModel,locatorAt+40,0);
    const char hookup[]="wheel";std::memcpy(metadataModel.data()+stringAt,hookup,sizeof(hookup));
@@ -88,7 +88,15 @@ int main(){
         metadataMesh.positions.size()==9&&metadataMesh.normals.size()==9&&metadataMesh.normals[5]==1.f&&
         metadataMesh.parts.size()==1&&metadataMesh.parts[0].name=="wheel"&&metadataMesh.parts[0].pieceCount==1&&
         metadataMesh.locators.size()==1&&metadataMesh.locators[0].name=="wheel_left"&&
-        metadataMesh.locators[0].hookup=="wheel"&&metadataMesh.locators[0].position[0]==-1.f;
+        metadataMesh.locators[0].hookup=="wheel"&&metadataMesh.locators[0].position[0]==-1.f&&
+        metadataMesh.locators[0].rotation[0]==1.f;
+     if(ok){
+       ets1::StaticMesh transformed;
+       ets1::setMeshTransformFromLocator(transformed,metadataMesh.locators[0]);
+       ok=transformed.transform[0]==1.f&&transformed.transform[5]==1.f&&
+          transformed.transform[10]==1.f&&transformed.transform[12]==-1.f&&
+          transformed.transform[13]==0.f&&transformed.transform[14]==0.f;
+     }
      if(!ok)error=metadataError;
      metadataArchive.close();std::remove(metadataPath);
    }
