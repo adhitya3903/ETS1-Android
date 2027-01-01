@@ -189,8 +189,8 @@ void drawLobbyModel(bool reflection=false){
             continue;
         }
         const GLuint pieceTexture = !lobbyMaterialTextures.empty()
-            ? (first.pieceIndex < lobbyMaterialTextures.size()
-                ? lobbyMaterialTextures[first.pieceIndex] : 0u)
+            ? (first.materialIndex < lobbyMaterialTextures.size()
+                ? lobbyMaterialTextures[first.materialIndex] : 0u)
             : lobbyMaterialTexture;
         uint32_t firstIndex = first.firstIndex;
         uint32_t indexCount = first.indexCount;
@@ -198,8 +198,8 @@ void drawLobbyModel(bool reflection=false){
         while (sectionIndex < lobbySubmeshes.size()) {
             const auto& next = lobbySubmeshes[sectionIndex];
             const GLuint nextTexture = !lobbyMaterialTextures.empty()
-                ? (next.pieceIndex < lobbyMaterialTextures.size()
-                    ? lobbyMaterialTextures[next.pieceIndex] : 0u)
+                ? (next.materialIndex < lobbyMaterialTextures.size()
+                    ? lobbyMaterialTextures[next.materialIndex] : 0u)
                 : lobbyMaterialTexture;
             if (next.indexCount == 0 || nextTexture != pieceTexture ||
                 next.firstIndex != firstIndex + indexCount ||
@@ -238,7 +238,7 @@ void drawLobbyModel(bool reflection=false){
             if (section.indexCount == 0 || section.firstIndex > static_cast<uint32_t>(part.indexCount) ||
                 section.indexCount > static_cast<uint32_t>(part.indexCount) - section.firstIndex) continue;
             const GLuint texture = !lobbyMaterialTextures.empty()
-                ? (section.pieceIndex < lobbyMaterialTextures.size() ? lobbyMaterialTextures[section.pieceIndex] : 0u)
+                ? (section.materialIndex < lobbyMaterialTextures.size() ? lobbyMaterialTextures[section.materialIndex] : 0u)
                 : lobbyMaterialTexture;
             if (texture != partBoundTexture) {
                 glBindTexture(GL_TEXTURE_2D, texture);
