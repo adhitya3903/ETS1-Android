@@ -127,7 +127,8 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
     const int32_t indices=i32(b,piece+88);
     const int32_t boneIndex=i32(b,piece+92);
     const int32_t boneWeight=i32(b,piece+96);
-    if(pos<0 || boneIndex!=-1 || boneWeight!=-1 || boneCount>0) return true;
+    const int32_t boneWeightStream=i32(b,piece+100);
+    if(pos<0 || boneIndex!=-1 || boneWeight!=-1 || boneWeightStream!=-1 || boneCount>0) return true;
     if(uvWidth<0 || uvWidth>8) { fail(error,"PMG piece has an invalid UV stream count"); return false; }
 
     const size_t vertexCount=static_cast<size_t>(verts);
@@ -136,31 +137,31 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
         fail(error,"PMG mesh exceeds the 16-bit OpenGL ES 2 index limit"); return false;
     }
 
-    // PMG stores offsets for individual vertex streams. They are not an
-    // interleaved record stride: each stream advances by its own element size.
-    const size_t geometryBegin=v14?vertexPool:geometryPool;
-    const size_t geometrySize=v14?vertexPoolSize:geometryPoolSize;
-    const auto checkStream=[&](int32_t offset,size_t bytes,const char* message)->bool {
-        if(offset==-1) return true;
-        if(offset<0 || !range(static_cast<size_t>(offset),bytes,geometryBegin,geometrySize,b.size())) {
-            fail(error,message); return false;
+    // Legacy PMG 0x11/0x13 static vertices use a shared per-vertex stride:
+    // positions/normals/tangents live in the geometry pool while UVs live in
+    // the UV pool, but both advance by the full unskinned vertex record width.
+    size_t stride=0;
+    if(pos!=-1)stride+=12;
+    if(normal!=-1)stride+=12;
+    if(tangent!=-1)stride+=16;
+    if(uv!=-1){if(uvWidth==0){fail(error,"PMG texture-coordinate stream has zero channels");return false;}stride+=static_cast<size_t>(uvWidth)*8u;}
+    if(color!=-1)stride+=4;
+    if(factor!=-1)stride+=4;
+    if(stride==0){fail(error,"PMG piece has an empty vertex layout");return false;}
+    const auto checkStream=[&](int32_t offset,size_t width,size_t poolBegin,size_t poolSize,const char* message)->bool {
+        if(offset==-1)return true;
+        const uint64_t bytes=static_cast<uint64_t>(vertexCount-1u)*stride+width;
+        if(offset<0||!range(static_cast<size_t>(offset),static_cast<size_t>(bytes),poolBegin,poolSize,b.size())){
+            fail(error,message);return false;
         }
         return true;
     };
-    if(!checkStream(pos,vertexCount*12,"PMG position stream points outside its data pool") ||
-       !checkStream(normal,vertexCount*12,"PMG normal stream points outside its data pool") ||
-       !checkStream(tangent,vertexCount*16,"PMG tangent stream points outside its data pool") ||
-       !checkStream(color,vertexCount*4,"PMG color stream points outside its data pool") ||
-       !checkStream(factor,vertexCount*4,"PMG factor stream points outside its data pool")) return false;
-
-    if(uv!=-1) {
-        const size_t uvBegin=v14?vertexPool:uvPool;
-        const size_t uvSize=v14?vertexPoolSize:uvPoolSize;
-        const size_t uvBytes=vertexCount*static_cast<size_t>(uvWidth)*8;
-        if(uvWidth==0 || !range(static_cast<size_t>(uv),uvBytes,uvBegin,uvSize,b.size())) {
-            fail(error,"PMG texture-coordinate stream points outside its data pool"); return false;
-        }
-    }
+    if(!checkStream(pos,12,geometryPool,geometryPoolSize,"PMG position stream points outside its geometry pool")||
+       !checkStream(normal,12,geometryPool,geometryPoolSize,"PMG normal stream points outside its geometry pool")||
+       !checkStream(tangent,16,geometryPool,geometryPoolSize,"PMG tangent stream points outside its geometry pool")||
+       !checkStream(color,4,geometryPool,geometryPoolSize,"PMG color stream points outside its geometry pool")||
+       !checkStream(factor,4,geometryPool,geometryPoolSize,"PMG factor stream points outside its geometry pool")||
+       !checkStream(uv,static_cast<size_t>(uvWidth)*8u,uvPool,uvPoolSize,"PMG texture-coordinate stream points outside its UV pool"))return false;
 
     const size_t triangleCount=static_cast<size_t>(edges/3);
     const size_t indexBytes=triangleCount*6;
@@ -174,7 +175,7 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
     mesh.normals.reserve(mesh.normals.size()+vertexCount*3);
     mesh.texcoords.reserve(mesh.texcoords.size()+vertexCount*2);
     for(size_t n=0;n<vertexCount;n++) {
-        const size_t at=static_cast<size_t>(pos)+n*12;
+        const size_t at=static_cast<size_t>(pos)+n*stride;
         for(size_t k=0;k<3;k++) {
             const float value=f32(b,at+k*4);
             if(!std::isfinite(value)) {
@@ -184,7 +185,7 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
             mesh.positions.push_back(value);
         }
         if(normal!=-1) {
-            const size_t na=static_cast<size_t>(normal)+n*12;
+            const size_t na=static_cast<size_t>(normal)+n*stride;
             for(size_t k=0;k<3;k++) {
                 const float value=f32(b,na+k*4);
                 if(!std::isfinite(value)) {
@@ -195,7 +196,7 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
             }
         } else mesh.normals.insert(mesh.normals.end(),{0.f,0.f,0.f});
         if(uv!=-1) {
-            const size_t ua=static_cast<size_t>(uv)+n*static_cast<size_t>(uvWidth)*8;
+            const size_t ua=static_cast<size_t>(uv)+n*stride;
             const float u=f32(b,ua), v=f32(b,ua+4);
             if(!std::isfinite(u)||!std::isfinite(v)) {
                 fail(error,"PMG texture-coordinate stream contains a non-finite value");
