@@ -98,12 +98,32 @@ void initLobbyModelProgram(){
     const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUv; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; varying vec2 vUv; void main(){vNormal=mat3(uModel)*aNormal;vUv=aUv;gl_Position=uMvp*vec4(aPosition,1.0);}";
     const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; uniform sampler2D uTexture; uniform float uHasTexture; void main(){vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);gl_FragColor=vec4(base.rgb*l,base.a);}";
     GLuint v=glCreateShader(GL_VERTEX_SHADER),f=glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(v,1,&vs,nullptr);glCompileShader(v);glShaderSource(f,1,&fs,nullptr);glCompileShader(f);
+    glShaderSource(v,1,&vs,nullptr);glCompileShader(v);
+    glShaderSource(f,1,&fs,nullptr);glCompileShader(f);
+    GLint vertexOk=GL_FALSE,fragmentOk=GL_FALSE;
+    glGetShaderiv(v,GL_COMPILE_STATUS,&vertexOk);
+    glGetShaderiv(f,GL_COMPILE_STATUS,&fragmentOk);
+    if(vertexOk!=GL_TRUE||fragmentOk!=GL_TRUE){
+        char log[1024]={};
+        GLsizei written=0;
+        glGetShaderInfoLog(vertexOk!=GL_TRUE?v:f,sizeof(log)-1,&written,log);
+        __android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom",
+            "Showroom shader compile failed (vertex=%d fragment=%d): %s",
+            vertexOk,fragmentOk,log);
+        glDeleteShader(v);glDeleteShader(f);
+        return;
+    }
     lobbyModelProgram=glCreateProgram();glAttachShader(lobbyModelProgram,v);glAttachShader(lobbyModelProgram,f);
     glBindAttribLocation(lobbyModelProgram,0,"aPosition");glBindAttribLocation(lobbyModelProgram,1,"aNormal");glBindAttribLocation(lobbyModelProgram,2,"aUv");
     glLinkProgram(lobbyModelProgram);glDeleteShader(v);glDeleteShader(f);
     GLint ok=GL_FALSE;glGetProgramiv(lobbyModelProgram,GL_LINK_STATUS,&ok);
-    if(ok!=GL_TRUE){glDeleteProgram(lobbyModelProgram);lobbyModelProgram=0;return;}
+    if(ok!=GL_TRUE){
+        char log[1024]={};
+        GLsizei written=0;
+        glGetProgramInfoLog(lobbyModelProgram,sizeof(log)-1,&written,log);
+        __android_log_print(ANDROID_LOG_ERROR,"ETS1Showroom","Showroom shader link failed: %s",log);
+        glDeleteProgram(lobbyModelProgram);lobbyModelProgram=0;return;
+    }
     lobbyPosition=glGetAttribLocation(lobbyModelProgram,"aPosition");
     lobbyNormal=glGetAttribLocation(lobbyModelProgram,"aNormal");
     lobbyUv=glGetAttribLocation(lobbyModelProgram,"aUv");
