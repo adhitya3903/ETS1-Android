@@ -161,8 +161,8 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
     if(!checkStream(pos,12,geometryPool,geometryPoolSize,"PMG position stream points outside its geometry pool")||
        !checkStream(normal,12,geometryPool,geometryPoolSize,"PMG normal stream points outside its geometry pool")||
        !checkStream(tangent,16,geometryPool,geometryPoolSize,"PMG tangent stream points outside its geometry pool")||
-       !checkStream(color,4,geometryPool,geometryPoolSize,"PMG color stream points outside its geometry pool")||
-       !checkStream(factor,4,geometryPool,geometryPoolSize,"PMG factor stream points outside its geometry pool")||
+       !checkStream(color,4,uvPool,uvPoolSize,"PMG color stream points outside its UV pool")||
+       !checkStream(factor,4,uvPool,uvPoolSize,"PMG factor stream points outside its UV pool")||
        !checkStream(uv,static_cast<size_t>(uvWidth)*8u,uvPool,uvPoolSize,"PMG texture-coordinate stream points outside its UV pool"))return false;
 
     const size_t triangleCount=static_cast<size_t>(edges/3);
