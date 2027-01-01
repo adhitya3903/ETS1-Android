@@ -60,7 +60,9 @@ DeviceCapabilities detectDeviceCapabilities() {
     cpu_set_t allowed;
     CPU_ZERO(&allowed);
     if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0) {
-        const int count = CPU_COUNT(&allowed);
+        int count = 0;
+        for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu)
+            if (CPU_ISSET(cpu, &allowed)) ++count;
         if (count > 0) d.cpuCores = count;
     } else {
         const long online = sysconf(_SC_NPROCESSORS_ONLN);
