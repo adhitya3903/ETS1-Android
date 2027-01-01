@@ -832,9 +832,32 @@ static void loadGameData(std::string filesPath) {
                     std::vector<uint8_t> pmdBytes;
                     ets1::PmdMaterialReferences refs;
                     std::string resolveError;
-                    if (!gameArchive.readFile(pmdPath, pmdBytes, &resolveError) ||
-                        !ets1::parsePmdMaterialReferences(pmdBytes, refs, &resolveError)) {
-                        LOGI("Showroom PMD skipped %s: %s", pmdPath.c_str(), resolveError.c_str());
+                    if (!gameArchive.readFile(pmdPath, pmdBytes, &resolveError)) {
+                        LOGI("Showroom PMD read failed %s: %s", pmdPath.c_str(), resolveError.c_str());
+                        continue;
+                    }
+                    // Keep a bounded binary signature sample in the diagnostic log.
+                    // PMD is a binary Prism descriptor; its exact node layout must be
+                    // validated against real ETS1 files before interpreting offsets.
+                    char pmdHeaderHex[3 * 48 + 1] = {};
+                    size_t headerPos = 0;
+                    const size_t headerBytes = std::min<size_t>(48, pmdBytes.size());
+                    for (size_t byte = 0; byte < headerBytes && headerPos + 3 < sizeof(pmdHeaderHex); ++byte) {
+                        const int written = std::snprintf(pmdHeaderHex + headerPos,
+                            sizeof(pmdHeaderHex) - headerPos, "%02X ", pmdBytes[byte]);
+                        if (written <= 0) break;
+                        headerPos += static_cast<size_t>(written);
+                    }
+                    const uint32_t pmdVersion = pmdBytes.size() >= 4
+                        ? (uint32_t(pmdBytes[0]) | (uint32_t(pmdBytes[1]) << 8) |
+                           (uint32_t(pmdBytes[2]) << 16) | (uint32_t(pmdBytes[3]) << 24)) : 0u;
+                    LOGI("PMD binary probe: path=%s size=%zu version=0x%08X prefix=%s",
+                         pmdPath.c_str(), pmdBytes.size(), pmdVersion, pmdHeaderHex);
+                    ets1::appendGameLog(storagePaths, "PMD probe: " + pmdPath +
+                        " size=" + std::to_string(pmdBytes.size()) +
+                        " version=" + std::to_string(pmdVersion) + " prefix=" + pmdHeaderHex);
+                    if (!ets1::parsePmdMaterialReferences(pmdBytes, refs, &resolveError)) {
+                        LOGI("Showroom PMD material scan skipped %s: %s", pmdPath.c_str(), resolveError.c_str());
                         continue;
                     }
                     for (size_t materialIndex = 0;
