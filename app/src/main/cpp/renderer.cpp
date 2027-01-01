@@ -58,6 +58,8 @@ GLuint lobbyMaterialTexture=0;
 std::vector<GLuint> lobbyMaterialTextures;
 GLsizei lobbyIndexCount=0;
 std::vector<StaticMeshSection> lobbySubmeshes;
+struct LobbyDetachedPart { GLuint vertexBuffer=0; GLuint indexBuffer=0; GLsizei indexCount=0; std::vector<StaticMeshSection> sections; };
+std::vector<LobbyDetachedPart> lobbyDetachedParts;
 float lobbyCenter[3]={0,0,0};
 float lobbyModelScale=1.f;
 float lobbyYaw=0.20f; // updated from a gentle automatic showroom sway
@@ -199,6 +201,32 @@ void drawLobbyModel(){
         }
         glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount), GL_UNSIGNED_SHORT,
             reinterpret_cast<const void*>(static_cast<uintptr_t>(firstIndex) * sizeof(uint16_t)));
+    }
+    // Detached wheel/component meshes own independent GPU buffers and index
+    // spaces. They share the truck's showroom root transform but never consume
+    // the body's 16-bit vertex budget.
+    for (const auto& part : lobbyDetachedParts) {
+        if (!part.vertexBuffer || !part.indexBuffer || part.indexCount <= 0) continue;
+        glBindBuffer(GL_ARRAY_BUFFER, part.vertexBuffer);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, part.indexBuffer);
+        glVertexAttribPointer(static_cast<GLuint>(lobbyPosition),3,GL_FLOAT,GL_FALSE,8*sizeof(float),nullptr);
+        glVertexAttribPointer(static_cast<GLuint>(lobbyNormal),3,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(3*sizeof(float)));
+        glVertexAttribPointer(static_cast<GLuint>(lobbyUv),2,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<const void*>(6*sizeof(float)));
+        GLuint partBoundTexture = static_cast<GLuint>(~0u);
+        for (const auto& section : part.sections) {
+            if (section.indexCount == 0 || section.firstIndex > static_cast<uint32_t>(part.indexCount) ||
+                section.indexCount > static_cast<uint32_t>(part.indexCount) - section.firstIndex) continue;
+            const GLuint texture = !lobbyMaterialTextures.empty()
+                ? (section.pieceIndex < lobbyMaterialTextures.size() ? lobbyMaterialTextures[section.pieceIndex] : 0u)
+                : lobbyMaterialTexture;
+            if (texture != partBoundTexture) {
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glUniform1f(lobbyHasTexture, texture ? 1.f : 0.f);
+                partBoundTexture = texture;
+            }
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(section.indexCount), GL_UNSIGNED_SHORT,
+                reinterpret_cast<const void*>(static_cast<uintptr_t>(section.firstIndex) * sizeof(uint16_t)));
+        }
     }
     glDisableVertexAttribArray(static_cast<GLuint>(lobbyPosition));glDisableVertexAttribArray(static_cast<GLuint>(lobbyNormal));glDisableVertexAttribArray(static_cast<GLuint>(lobbyUv));
     glBindBuffer(GL_ARRAY_BUFFER,0);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);glUseProgram(0);glDisable(GL_DEPTH_TEST);
@@ -399,6 +427,8 @@ bool initRenderer(AAssetManager* assetManager){
 }
 void setShowroomStatus(const std::string& status){ showroomStatus=status; }
 bool setLobbyModel(const StaticMesh& mesh){
+    for (auto& part : lobbyDetachedParts) { if(part.vertexBuffer) glDeleteBuffers(1,&part.vertexBuffer); if(part.indexBuffer) glDeleteBuffers(1,&part.indexBuffer); }
+    lobbyDetachedParts.clear();
     if(lobbyVertexBuffer)glDeleteBuffers(1,&lobbyVertexBuffer);
     if(lobbyIndexBuffer)glDeleteBuffers(1,&lobbyIndexBuffer);
     lobbyVertexBuffer=lobbyIndexBuffer=0;lobbyIndexCount=0;lobbySubmeshes.clear();lobbyModelReady=false;
@@ -495,6 +525,73 @@ bool setLobbyModel(const StaticMesh& mesh){
     lobbyModelReady=true;
     __android_log_print(ANDROID_LOG_INFO,"ETS1Showroom","Prepared mesh: vertices=%zu triangles=%zu sections=%zu scale=%.4f",
         count,mesh.indices.size()/3,lobbySubmeshes.size(),lobbyModelScale);
+    return true;
+}
+bool setLobbyModelParts(const StaticMesh& body, const std::vector<StaticMesh>& detachedParts) {
+    if (!setLobbyModel(body)) return false;
+    for (size_t partIndex = 0; partIndex < detachedParts.size(); ++partIndex) {
+        const auto& mesh = detachedParts[partIndex];
+        const size_t count = mesh.positions.size() / 3u;
+        if (count < 3u || count > 65535u || mesh.positions.size() % 3u != 0u ||
+            mesh.indices.size() < 3u || mesh.indices.size() % 3u != 0u ||
+            mesh.indices.size() > static_cast<size_t>(std::numeric_limits<GLsizei>::max())) {
+            __android_log_print(ANDROID_LOG_WARN,"ETS1Showroom",
+                "Detached component %zu rejected: invalid mesh dimensions",partIndex);
+            continue;
+        }
+        bool valid = true;
+        for (uint16_t index : mesh.indices) if (index >= count) { valid = false; break; }
+        if (!valid) {
+            __android_log_print(ANDROID_LOG_WARN,"ETS1Showroom",
+                "Detached component %zu rejected: index outside local vertex buffer",partIndex);
+            continue;
+        }
+        std::vector<float> interleaved;
+        interleaved.reserve(count * 8u);
+        for (size_t vertex = 0; vertex < count; ++vertex) {
+            for (size_t axis = 0; axis < 3; ++axis) {
+                const float value = mesh.positions[vertex * 3u + axis];
+                if (!std::isfinite(value)) { valid = false; break; }
+                interleaved.push_back(value);
+            }
+            if (!valid) break;
+            float nx=0.f, ny=1.f, nz=0.f;
+            if (mesh.normals.size() == mesh.positions.size()) {
+                nx=mesh.normals[vertex*3u]; ny=mesh.normals[vertex*3u+1u]; nz=mesh.normals[vertex*3u+2u];
+                const float n2=nx*nx+ny*ny+nz*nz;
+                if (!std::isfinite(n2) || n2 < 1.0e-10f) { nx=0.f; ny=1.f; nz=0.f; }
+                else { const float inv=1.f/std::sqrt(n2); nx*=inv; ny*=inv; nz*=inv; }
+            }
+            interleaved.push_back(nx); interleaved.push_back(ny); interleaved.push_back(nz);
+            const float u=vertex*2u<mesh.texcoords.size()?mesh.texcoords[vertex*2u]:0.f;
+            const float v=vertex*2u+1u<mesh.texcoords.size()?mesh.texcoords[vertex*2u+1u]:0.f;
+            interleaved.push_back(std::isfinite(u)?u:0.f); interleaved.push_back(std::isfinite(v)?v:0.f);
+        }
+        if (!valid) continue;
+        LobbyDetachedPart part;
+        glGenBuffers(1,&part.vertexBuffer);
+        glBindBuffer(GL_ARRAY_BUFFER,part.vertexBuffer);
+        glBufferData(GL_ARRAY_BUFFER,interleaved.size()*sizeof(float),interleaved.data(),GL_STATIC_DRAW);
+        glGenBuffers(1,&part.indexBuffer);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,part.indexBuffer);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,mesh.indices.size()*sizeof(uint16_t),mesh.indices.data(),GL_STATIC_DRAW);
+        if (!part.vertexBuffer || !part.indexBuffer || glGetError()!=GL_NO_ERROR) {
+            if(part.vertexBuffer) glDeleteBuffers(1,&part.vertexBuffer);
+            if(part.indexBuffer) glDeleteBuffers(1,&part.indexBuffer);
+            continue;
+        }
+        part.indexCount=static_cast<GLsizei>(mesh.indices.size());
+        for (const auto& section : mesh.sections)
+            if(section.indexCount && section.firstIndex<=mesh.indices.size() &&
+               section.indexCount<=mesh.indices.size()-section.firstIndex) part.sections.push_back(section);
+        if(part.sections.empty()) part.sections.push_back({0u,static_cast<uint32_t>(mesh.indices.size()),0u});
+        lobbyDetachedParts.push_back(std::move(part));
+        __android_log_print(ANDROID_LOG_INFO,"ETS1Showroom",
+            "Detached component %zu uploaded: vertices=%zu triangles=%zu sections=%zu",
+            partIndex,count,mesh.indices.size()/3u,lobbyDetachedParts.back().sections.size());
+    }
+    glBindBuffer(GL_ARRAY_BUFFER,0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
     return true;
 }
 void setDiagnosticTexture(unsigned int texture){previewTexture=(GLuint)texture;}
@@ -929,5 +1026,5 @@ void setAssetBrowserData(const std::vector<std::string>& assets, const AssetCata
     else if (browserPage >= pageCount) browserPage = pageCount - 1;
 }
 bool consumeQuitRequest(){const bool requested=quitRequested;quitRequested=false;return requested;}
-void shutdownRenderer(){lobbyMaterialTexture=0;lobbyMaterialTextures.clear();if(lobbyVertexBuffer){glDeleteBuffers(1,&lobbyVertexBuffer);lobbyVertexBuffer=0;}if(lobbyIndexBuffer){glDeleteBuffers(1,&lobbyIndexBuffer);lobbyIndexBuffer=0;}if(lobbyModelProgram){glDeleteProgram(lobbyModelProgram);lobbyModelProgram=0;}lobbyModelReady=false;lobbyIndexCount=0;if(logoTexture){glDeleteTextures(1,&logoTexture);logoTexture=0;}if(rectProgram){glDeleteProgram(rectProgram);rectProgram=0;}shutdownTextRenderer();if(hachirokuSplashTexture){glDeleteTextures(1,&hachirokuSplashTexture);hachirokuSplashTexture=0;}if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
+void shutdownRenderer(){for(auto& part:lobbyDetachedParts){if(part.vertexBuffer)glDeleteBuffers(1,&part.vertexBuffer);if(part.indexBuffer)glDeleteBuffers(1,&part.indexBuffer);}lobbyDetachedParts.clear();lobbyMaterialTexture=0;lobbyMaterialTextures.clear();if(lobbyVertexBuffer){glDeleteBuffers(1,&lobbyVertexBuffer);lobbyVertexBuffer=0;}if(lobbyIndexBuffer){glDeleteBuffers(1,&lobbyIndexBuffer);lobbyIndexBuffer=0;}if(lobbyModelProgram){glDeleteProgram(lobbyModelProgram);lobbyModelProgram=0;}lobbyModelReady=false;lobbyIndexCount=0;if(logoTexture){glDeleteTextures(1,&logoTexture);logoTexture=0;}if(rectProgram){glDeleteProgram(rectProgram);rectProgram=0;}shutdownTextRenderer();if(hachirokuSplashTexture){glDeleteTextures(1,&hachirokuSplashTexture);hachirokuSplashTexture=0;}if(previewProgram){glDeleteProgram(previewProgram);previewProgram=0;}previewTexture=0;browserAssets.clear();}
 }
