@@ -7,6 +7,8 @@
 #include <fstream>
 #include <string>
 #include <sys/sysinfo.h>
+#include <sched.h>
+#include <unistd.h>
 
 namespace ets1 {
 namespace {
@@ -52,6 +54,18 @@ void clampSettings(GraphicsSettings& s) {
 
 DeviceCapabilities detectDeviceCapabilities() {
     DeviceCapabilities d;
+    // Respect the CPU set exposed by Android/the emulator. A container or
+    // emulator may advertise more host CPUs than the app can actually use;
+    // sched_getaffinity gives the effective process set when supported.
+    cpu_set_t allowed;
+    CPU_ZERO(&allowed);
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0) {
+        const int count = CPU_COUNT(&allowed);
+        if (count > 0) d.cpuCores = count;
+    } else {
+        const long online = sysconf(_SC_NPROCESSORS_ONLN);
+        if (online > 0) d.cpuCores = static_cast<int>(std::min<long>(online, 256));
+    }
     GLint maxTexture = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
     d.maxTextureSize = static_cast<int>(maxTexture);
@@ -113,9 +127,9 @@ GraphicsSettings makePreset(Preset preset, const DeviceCapabilities& d) {
             // Keep it on Low; ABI alone is not a reliable performance signal.
             if (d.softwareRenderer || d.maxTextureSize < 2048)
                 return makePreset(Preset::Low, d);
-            if (d.memoryClassMb >= 768 && d.hasEs3 && d.maxTextureSize >= 4096)
+            if (d.memoryClassMb >= 768 && d.cpuCores >= 4 && d.hasEs3 && d.maxTextureSize >= 4096)
                 return makePreset(Preset::High, d);
-            if (d.memoryClassMb >= 384 && d.maxTextureSize >= 2048)
+            if (d.memoryClassMb >= 384 && d.cpuCores >= 2 && d.maxTextureSize >= 2048)
                 return makePreset(Preset::Medium, d);
             return makePreset(Preset::Low, d);
     }
