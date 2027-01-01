@@ -916,6 +916,15 @@ static void loadGameData(std::string filesPath) {
             LOGI("ETS1 data not mounted yet: %s (%s)", archivePath.c_str(), archiveError.c_str());
             ets1::appendGameLog(storagePaths, "WARNING: base.scs not mounted: " + archiveError);
             loadProgress = 0.82f;
+            // Release the main-thread audio gate even when base.scs cannot be
+            // mounted; otherwise the loading UI waits forever without a useful
+            // audio diagnostic and the failure is easy to miss in eurotrucks.log.
+            pendingMusicCandidates.clear();
+            musicDataReady.store(true, std::memory_order_release);
+            LOGE("Audio discovery aborted because base.scs was not mounted: %s",
+                 archiveError.c_str());
+            ets1::appendGameLog(storagePaths,
+                "AUDIO ERROR: discovery aborted because base.scs was not mounted: " + archiveError);
         }
     loadDone = true;
 }
