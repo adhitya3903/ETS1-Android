@@ -56,7 +56,7 @@ struct StaticMesh {
     }
 };
 bool loadPmgStaticMesh(const ScsArchive& archive, const std::string& path,
-                       StaticMesh& mesh, std::string* error = nullptr);
+                       StaticMesh& mesh, std::string* error = nullptr, bool includeSkinned=false);
 bool extractStaticMeshPart(const StaticMesh& source, const std::string& partName,
                            StaticMesh& out, std::string* error = nullptr);
 void setMeshTransformFromLocator(StaticMesh& mesh, const StaticMeshLocator& locator);

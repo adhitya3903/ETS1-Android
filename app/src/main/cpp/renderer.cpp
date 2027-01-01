@@ -110,7 +110,7 @@ void perspective4(float* m,float aspect){
 }
 void initLobbyModelProgram(){
     const char* vs="attribute vec3 aPosition; attribute vec3 aNormal; attribute vec2 aUv; uniform mat4 uMvp; uniform mat4 uModel; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; void main(){vec4 world=uModel*vec4(aPosition,1.0);vNormal=mat3(uModel)*aNormal;vUv=aUv;vReflectFade=1.0-clamp((-world.y-1.2)/1.2,0.0,1.0);gl_Position=uMvp*vec4(aPosition,1.0);}";
-    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; uniform float uReflection; uniform vec4 uTint; uniform float uMode; void main(){if(uReflection<-0.5){gl_FragColor=vec4(0.22,0.22,0.23,1.0);return;}vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);float fade=mix(1.0,vReflectFade,uReflection);if(uMode>1.5){gl_FragColor=vec4(0.0,0.0,0.0,base.a*0.85);return;}if(uMode>0.5){gl_FragColor=vec4(mix(base.rgb,uTint.rgb,0.7)*(0.6+0.4*l),uTint.a*uAlpha*fade);return;}gl_FragColor=vec4(base.rgb*uTint.rgb*l,base.a*uAlpha*fade);}";
+    const char* fs="precision mediump float; varying vec3 vNormal; varying vec2 vUv; varying float vReflectFade; uniform sampler2D uTexture; uniform float uHasTexture; uniform float uAlpha; uniform float uReflection; uniform vec4 uTint; uniform float uMode; void main(){if(uReflection<-0.5){gl_FragColor=vec4(0.22,0.22,0.23,1.0);return;}vec3 n=normalize(vNormal);float l=0.34+0.66*max(dot(n,normalize(vec3(-0.45,0.8,0.5))),0.0);vec4 base=mix(vec4(0.66,0.69,0.72,1.0),texture2D(uTexture,vUv),uHasTexture);float fade=mix(1.0,vReflectFade,uReflection);if(uMode>1.5){gl_FragColor=vec4(0.0,0.0,0.0,base.a*0.85);return;}if(uMode>0.5){gl_FragColor=vec4(mix(base.rgb,uTint.rgb,0.7)*(0.6+0.4*l),uTint.a*uAlpha*fade);return;}gl_FragColor=vec4(base.rgb*uTint.rgb*l,uAlpha*fade);}";
     GLuint v=glCreateShader(GL_VERTEX_SHADER),f=glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(v,1,&vs,nullptr);glCompileShader(v);
     glShaderSource(f,1,&fs,nullptr);glCompileShader(f);
@@ -766,6 +766,7 @@ bool drawLogo(float cx,float top,float maxW,float maxH){
     return true;
 }
 const char* const GP[6][2]={{"English","Bahasa Indonesia"},{"Manual","Automatic"},{"Analog","Digital"},{"Enable","Disable"},{"Enable","Disable"},{"Enable","Disable"}};
+float loadShown=0.f;
 void drawScene(const GraphicsSettings& s) {
     const auto frameNow = std::chrono::steady_clock::now();
     frameStats.frame(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(frameNow.time_since_epoch()).count()));
@@ -789,11 +790,17 @@ void drawScene(const GraphicsSettings& s) {
         }
         return;
     }
-    if (!startupFinished || elapsed < 4.3f) {
-        float progress = std::max(0.0f, std::min(1.0f, startupProgress));
-        // bar tetap merayap saat satu tahap loading memakan waktu lama
-        if (!startupFinished && progress < .97f)
-            progress += (.97f - progress) * (1.f - std::exp(-std::max(0.f, elapsed - 2.8f) / 25.f));
+    // bar selalu mulai dari 0 dan berjalan halus sampai penuh, baru masuk lobby
+    static float lastElapsed = 2.8f;
+    const float step = std::max(0.f, std::min(.05f, elapsed - lastElapsed));
+    if (elapsed >= 2.8f) {
+        lastElapsed = elapsed;
+        const float creep = .97f * (1.f - std::exp(-(elapsed - 2.8f) / 8.f));
+        const float target = startupFinished ? 1.f : std::max(creep, std::min(.97f, startupProgress));
+        loadShown = std::min(target, loadShown + step * .40f);
+    }
+    if (!startupFinished || loadShown < 1.f) {
+        const float progress = loadShown;
         const int dots = static_cast<int>(elapsed * 2.5f) % 3 + 1;
         glClearColor(1.f,1.f,1.f,1.f); glClear(GL_COLOR_BUFFER_BIT);
         if (!drawLogo(512,115,290,225)) {
@@ -998,7 +1005,7 @@ void drawFrame(const GraphicsSettings& s){
     else if(d>.01f)rect(0,0,1024,600,1,1,1,d*.9f);
 }
 void touchImpl(float x,float y,int action,GraphicsSettings& s){
-    if (!startupFinished) return;
+    if (!startupFinished || loadShown < 1.f) return;
     const float ux=x/sx, uy=y/sy;
     // Audio sliders support tap-to-set and continuous drag; the full track is
     // interactive, so the user does not need to hit the small knob precisely.

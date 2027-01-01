@@ -103,6 +103,8 @@ bool appendPiece14(const std::vector<uint8_t>& b,size_t piece,
     if(added)mesh.sections.push_back({static_cast<uint32_t>(firstIndex),static_cast<uint32_t>(added),pieceIndex,material<0?0u:static_cast<uint32_t>(material)});
     return true;
 }
+// hanya untuk interior: potongan beranimasi (setir) digambar di posisi diam
+thread_local bool keepSkinned=false;
 bool appendPiece11(const std::vector<uint8_t>& b,size_t piece,
                    size_t geometryPool,size_t geometryPoolSize,
                    size_t uvPool,size_t uvPoolSize,
@@ -119,9 +121,7 @@ bool appendPiece11(const std::vector<uint8_t>& b,size_t piece,
     if(edges<3||edges%3!=0||verts<3||verts>1000000)return true;
     if(pos<0){fail(error,"PMG 0x11 piece has no position stream");return false;}
     if((boneIndex!=-1)!=(boneWeight!=-1)){fail(error,"PMG 0x11 piece has an incomplete skin stream pair");return false;}
-    if(boneIndex>=0||anim>=0)return true;
-    // bidang datar lebar (alas bayangan) tidak digambar sebagai benda padat
-    if(f32(b,piece+48)-f32(b,piece+36)<0.01f&&f32(b,piece+44)-f32(b,piece+32)>1.f)return true;
+    if(!keepSkinned&&(boneIndex>=0||anim>=0))return true;
     // lebar UV per vertex dihitung dari jarak ke stream warna sesudahnya
     size_t uvWidth=0u;
     if(uv>=0){
@@ -310,7 +310,8 @@ bool appendPiece(const std::vector<uint8_t>& b, size_t piece,
 } // namespace
 
 bool loadPmgStaticMesh(const ScsArchive& archive,const std::string& path,
-                       StaticMesh& mesh,std::string* error) {
+                       StaticMesh& mesh,std::string* error, bool includeSkinned) {
+    keepSkinned=includeSkinned;
     mesh.clear();
     std::vector<uint8_t> b;
     if(!archive.readFile(path,b,error)) return false;
