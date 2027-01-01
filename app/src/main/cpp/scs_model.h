@@ -9,6 +9,7 @@ struct StaticMeshSection {
     uint32_t firstIndex = 0;
     uint32_t indexCount = 0;
     uint32_t pieceIndex = 0;
+    uint32_t materialIndex = 0;
 };
 struct StaticMeshPart {
     std::string name;
